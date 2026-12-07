@@ -240,7 +240,7 @@ app.post('/api/auth/reset-password',async(req,res)=>{
  }catch(e){res.status(400).json({error:e.message})}
 });
 
-app.get("/api/health",(_,res)=>res.json({ok:true,version:"7.50.0",mode:"manual-city-source-selection",d1:d1ConfigStatus()}));
+app.get("/api/health",(_,res)=>res.json({ok:true,version:"7.51.0",mode:"manual-city-source-selection",d1:d1ConfigStatus()}));
 app.get("/api/artists",requireAuth,(req,res)=>res.json({artists:getArtists(req.user.id)}));
 app.get("/api/artists/:id/profile",requireAuth,async(req,res)=>{try{
  const a=ownedArtist(req,req.params.id);if(!a)return res.status(404).json({error:"introuvable"});
@@ -408,6 +408,15 @@ export function bestDeezerArtist(rows,name){
  const ok=(Array.isArray(rows)?rows:[]).filter(a=>a?.id&&artistMatch(a.name,name)>0);
  return ok.sort((p,q)=>artistMatch(q.name,name)-artistMatch(p.name,name)||(Number(q.nb_fan||0)-Number(p.nb_fan||0)))[0]||null;
 }
+// "Groupes similaires" on a band page: Deezer's related artists (public API,
+// no key), cached 3 days for everyone.
+export function shapeRelated(rows,exclude=""){const ex=normMusic(exclude);return (Array.isArray(rows)?rows:[]).filter(a=>a?.name&&normMusic(a.name)!==ex).slice(0,15).map(a=>({name:String(a.name),picture:/^https:\/\//.test(String(a.picture_medium||""))&&!/\/artist\/\/|\/images\/artist\/\//.test(String(a.picture_medium))?String(a.picture_medium):"",fans:Number(a.nb_fan)||0}))}
+app.get("/api/music/similar",requireAuth,async(req,res)=>{
+ try{const name=String(req.query.name||"").trim().slice(0,120);if(!name)return res.status(400).json({error:"name requis"});
+  const data=await cachedJson(`similar:${normMusic(name)}`,v=>v?.items?.length?3*864e5:6*3600e3,async()=>{
+   const sa=await deezerJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=10`);const a=bestDeezerArtist(sa?.data,name);if(!a)return {items:[]};
+   const rel=await deezerJsonLive(`https://api.deezer.com/artist/${a.id}/related?limit=20`);return {items:shapeRelated(rel?.data,name)}});
+  res.json(data)}catch(e){res.status(502).json({error:"Groupes similaires indisponibles"})}});
 app.get("/api/music/artist-top",requireAuth,async(req,res)=>{
  try{
   const name=String(req.query.name||"").trim().slice(0,120);if(!name)return res.status(400).json({error:"name requis"});
