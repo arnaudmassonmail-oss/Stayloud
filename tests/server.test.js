@@ -127,3 +127,7 @@ test("concert videos: only for those who went or were interested; off until R2 i
   const r=await (await fetch(B+"/api/concert-videos?key="+encodeURIComponent("2026-11-01|zenith"),{headers:{cookie:a}})).json();assert.equal(r.enabled,false);assert.deepEqual(r.items,[]);
   const up=await fetch(B+"/api/concert-videos",{method:"POST",headers:{...J,cookie:a},body:JSON.stringify({key:"2026-11-01|zenith",contentType:"video/mp4",size:1000,duration:10})});assert.equal(up.status,503);
   assert.deepEqual((await (await fetch(B+"/api/concert-videos/counts",{method:"POST",headers:{...J,cookie:a},body:JSON.stringify({keys:["2026-11-01|zenith"]})})).json()).counts,{})});
+test("similar bands: login and a name needed",async()=>{
+  assert.equal((await fetch(B+"/api/music/similar?name=Gojira")).status,401);
+  const a=cookieOf(await post("/api/auth/login",{username:"arnaud",password:"secret123"}));
+  assert.equal((await fetch(B+"/api/music/similar",{headers:{cookie:a}})).status,400)});
