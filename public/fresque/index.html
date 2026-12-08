@@ -228,6 +228,8 @@ input[type=text]:focus{outline:2px solid var(--accent);border-color:transparent}
 <script type="module">
 import { makeTear, workSize, tornDistance, vnoise, rng, STYLES, assignStyles } from './tear.js';
 import { KITS, Painter, paperCanvas } from './brushes.js';
+import { autoDraw } from './autodraw.js';
+const AI = '🤖 IA';
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v); } for (const c of kids) if (c != null) e.append(c); return e; };
@@ -245,6 +247,16 @@ function ask({ title, text = '', input = null, ok = 'OK', cancel = 'Annuler', da
     const m = el('div', { class: 'modal', onclick: e => { if (e.target === m) close(null); } },
       el('div', { class: 'box' }, el('h3', {}, title), text ? el('p', {}, text) : null, inp, el('div', { class: 'stack', style: 'margin-top:14px' }, okB, cancel ? el('button', { class: 'btn', onclick: () => close(null) }, cancel) : null)));
     document.body.append(m); if (inp) { setTimeout(() => inp.focus(), 50); inp.addEventListener('keydown', e => { if (e.key === 'Enter') okB.click(); }); }
+  });
+}
+
+function choose({ title, text = '', options }) {
+  return new Promise(res => {
+    const close = v => { m.remove(); res(v); };
+    const m = el('div', { class: 'modal', onclick: e => { if (e.target === m) close(null); } },
+      el('div', { class: 'box' }, el('h3', {}, title), text ? el('p', {}, text) : null,
+        el('div', { class: 'stack' }, ...options.map(o => el('button', { class: 'btn' + (o.primary ? ' primary' : ''), onclick: () => close(o.value) }, o.label)), el('button', { class: 'btn', style: 'background:transparent', onclick: () => close(null) }, 'Annuler'))));
+    document.body.append(m);
   });
 }
 
@@ -454,6 +466,10 @@ function renderLobby() {
   }
   if (g.mode === 'local' && !all && done) A.append(el('button', { class: 'btn', onclick: async () => { if (await ask({ title: 'Recoller maintenant ?', text: 'Les morceaux pas encore dessinés resteront blancs.', ok: 'Recoller' })) openReveal(); } }, '⏩ Recoller sans attendre'));
 
+  const freeList = g.pieces.map((p, i) => p.state === 'free' || (g.mode === 'local' && p.state !== 'done') ? i : -1).filter(i => i >= 0);
+  if (!all && !g.revealed && freeList.length && (g.mode === 'local' || isHost()))
+    A.append(el('button', { class: 'btn', onclick: () => aiFill(freeList) }, `🤖 L’IA dessine ${freeList.length > 1 ? `les ${freeList.length} morceaux restants` : 'le morceau restant'}`));
+
   const P = $('#lPieces'); P.innerHTML = '';
   const states = g.pieces.map(p => p.state);
   g.pieces.forEach((p, i) => {
@@ -470,6 +486,11 @@ async function tapPiece(i) {
   const g = G, p = g.pieces[i];
   if (g.mode === 'local') {
     if (p.state === 'done' && !await ask({ title: `Morceau ${i + 1} déjà dessiné`, text: `${p.name || 'Quelqu’un'} l’a terminé. Le reprendre ?`, ok: 'Reprendre le dessin' })) return;
+    if (p.state !== 'done') {
+      const who = await choose({ title: `Morceau ${i + 1}`, text: styleLabel(p.style), options: [{ label: '✏️ Quelqu’un le dessine', value: 'human', primary: true }, { label: '🤖 L’IA le dessine', value: 'ai' }] });
+      if (who === 'ai') return aiPiece(i);
+      if (who !== 'human') return;
+    }
     const name = p.state === 'done' ? p.name : await askName(`Morceau ${i + 1} · ${styleLabel(p.style)}. Passe le téléphone à la personne qui va le dessiner.`);
     if (!name) return; return startDraw(i, name);
   }
@@ -480,7 +501,10 @@ async function tapPiece(i) {
     }
     return;
   }
-  if (p.state === 'free') return joinOnline(i);
+  if (p.state === 'free') {
+    const who = await choose({ title: `Morceau ${i + 1}`, text: styleLabel(p.style), options: [{ label: '✏️ Je le dessine', value: 'human', primary: true }, { label: '🤖 Le confier à l’IA', value: 'ai' }] });
+    return who === 'ai' ? aiPiece(i) : who === 'human' ? joinOnline(i) : null;
+  }
   toast(p.state === 'done' ? 'Surprise : tu le verras au collage !' : 'Quelqu’un dessine déjà ce morceau.');
 }
 async function joinOnline(want) {
@@ -500,25 +524,66 @@ $('#lMenu').onclick = async () => {
   }
 };
 
+// ---------- L'IA dessine ----------
+// Elle redessine le morceau de photo avec les outils du style (voir autodraw.js).
+// Seule : on la regarde faire puis on retouche si on veut ; en série : chaque morceau est envoyé directement.
+async function aiPiece(i, send = false) {
+  const g = G;
+  if (g.mode === 'online') {
+    try {
+      const j = await api(`/${g.code}/join`, { name: AI, piece: i });
+      if (j.piece !== i) { await api(`/${g.code}/host`, { hostKey: g.rec.hostKey, action: 'release', piece: j.piece }).catch(() => { }); throw new Error('Ce morceau vient d’être pris par quelqu’un.'); }
+      g.rec.tokens = { ...(g.rec.tokens || {}), [i]: j.token }; await dbPut('games', g.rec); Object.assign(G, j.game);
+    } catch (e) { toast(e.message); refreshOnline(); return false; }
+  }
+  const style = g.pieces[i].style || Object.keys(STYLES)[Math.floor(Math.random() * Object.keys(STYLES).length)];
+  return startDraw(i, AI, { ai: true, style, send });
+}
+async function aiFill(list) {
+  if (!await ask({ title: `L’IA dessine ${list.length} morceau${list.length > 1 ? 'x' : ''}`, text: 'Elle redessine chaque morceau de la photo dans son style, puis l’envoie. Ça prend quelques secondes par morceau.', ok: 'C’est parti' })) return;
+  AIRUN = { stop: false };
+  for (const [k, i] of list.entries()) {
+    if (AIRUN.stop) break;
+    toast(`🤖 Morceau ${i + 1} (${k + 1}/${list.length})`, 1500);
+    const ok = await aiPiece(i, true); if (ok === false) break;
+  }
+  AIRUN = null;
+  G.mode === 'local' ? openLobby(await dbGet('games', G.rec.id)) : openOnline(G.code);
+}
+let AIRUN = null;
+
 // ---------- Dessin ----------
 let D = null;
-async function startDraw(i, name) {
+async function startDraw(i, name, opts = {}) {
   const g = G, p = g.pieces[i];
-  let style = p.style;
-  const draftKey = `${g.rec.id}:${i}`, draft = await dbGet('drafts', draftKey);
+  let style = opts.style || p.style;
+  const draftKey = `${g.rec.id}:${i}`, draft = opts.ai ? null : await dbGet('drafts', draftKey);
   if (!style) style = draft?.style || await pickStyle();
   if (!style) return;
   show('draw'); $('#dTitle').textContent = `Morceau ${i + 1} · ${STYLES[style].name}`; $('#dSub').textContent = 'Préparation…';
   await sleep(30);
-  try { await prepareDraw(g, i, name, style, draft, draftKey); }
+  try {
+    await prepareDraw(g, i, name, style, draft, draftKey, opts);
+    if (opts.ai) return await runAI(opts.send);
+  }
   catch (e) {
     console.error(e); D = null;
     $('#dSub').textContent = 'Erreur : ' + (e?.message || e);
     await ask({ title: 'Impossible d’ouvrir le dessin', text: `${e?.message || e}. Réessaie ; si ça recommence, envoie une capture de ce message.`, ok: 'Retour', cancel: null });
+    if (opts.send) return false;
     G.mode === 'local' ? openLobby(await dbGet('games', G.rec.id)) : openOnline(G.code);
   }
 }
-async function prepareDraw(g, i, name, style, draft, draftKey) {
+async function runAI(send) {
+  const d = D; d.busy = true; $('#dDone').disabled = true;
+  await autoDraw(d.painter, d.ref, d.mask, d.paper, { onLabel: l => { $('#dSub').textContent = `🤖 L’IA dessine… ${l}`; }, shouldStop: () => D !== d || d.stop });
+  if (D !== d) return false;
+  d.busy = false; $('#dDone').disabled = false;
+  if (send) return sendPiece(d, true);
+  $('#dSub').textContent = '🤖 Fini ! Retouche si tu veux, puis Fini ✓';
+  await saveDraft(); return true;
+}
+async function prepareDraw(g, i, name, style, draft, draftKey, opts = {}) {
   const T = tearOf(g), m = T.mask(i);
   const photo = g.mode === 'local' ? await blobImg(g.rec.photo).catch(() => { throw new Error('La photo de cette fresque a été perdue par le téléphone, recrée la fresque'); }) : await loadImg(`/api/fresque/${g.code}/photo`).catch(() => { throw new Error('La photo ne se charge pas depuis le serveur'); });
   const ref = el('canvas'); ref.width = m.w; ref.height = m.h; ref.getContext('2d').drawImage(photo, m.x * photo.naturalWidth / g.w, m.y * photo.naturalHeight / g.h, m.w * photo.naturalWidth / g.w, m.h * photo.naturalHeight / g.h, 0, 0, m.w, m.h);
@@ -533,7 +598,7 @@ async function prepareDraw(g, i, name, style, draft, draftKey) {
   $('#dTrace').hidden = !g.allowTrace;
   $('#dTrace').classList.remove('on');
   buildTools(); fit(); requestAnimationFrame(loop);
-  if (!draft) openModel();
+  if (!draft && !opts.ai) openModel();
 }
 function pickStyle() {
   return new Promise(res => {
@@ -572,7 +637,7 @@ function render() {
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.clearRect(0, 0, m.w, m.h);
   ctx.drawImage(D.paper, 0, 0);
   ctx.drawImage(painter.paint, 0, 0);
-  if (painter.active && painter.usesStroke) painter.commitStroke(ctx);
+  if ((painter.active || painter.batch) && painter.usesStroke) painter.commitStroke(ctx);
   if (D.trace) { ctx.globalAlpha = D.trace; ctx.drawImage(D.ref, 0, 0); ctx.globalAlpha = 1; }
   ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(D.mask, 0, 0); ctx.globalCompositeOperation = 'source-over';
 }
@@ -584,7 +649,7 @@ const stage = $('#stage');
 const toCanvas = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left - D.tx) / D.s, (e.clientY - r.top - D.ty) / D.s]; };
 const pressure = e => e.pointerType === 'pen' ? Math.max(.05, e.pressure || .5) : .5;
 stage.addEventListener('pointerdown', e => {
-  if (!D) return; stage.setPointerCapture(e.pointerId);
+  if (!D || D.busy) return; stage.setPointerCapture(e.pointerId);
   if (e.pointerType === 'pen') D.penSeen = true;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
   const touches = [...pts.values()].filter(p => p.type === 'touch');
@@ -632,7 +697,7 @@ async function leaveDraw(silent) {
   for (const c of [d.painter.paint, d.painter.stroke, d.paper, d.ref, d.mask, ...d.painter.undoStack, ...d.painter.redoStack]) c.width = c.height = 0;
   if (!silent) G.mode === 'local' ? openLobby(await dbGet('games', G.rec.id)) : openOnline(G.code);
 }
-$('#dBack').onclick = () => leaveDraw();
+$('#dBack').onclick = () => { if (D) D.stop = true; if (AIRUN) AIRUN.stop = true; leaveDraw(); };
 $('#dTrace').onclick = () => { D.trace = D.trace === 0 ? .3 : D.trace === .3 ? .6 : 0; $('#dTrace').classList.toggle('on', !!D.trace); D.dirty = true; toast(D.trace ? `Calque ${Math.round(D.trace * 100)} %` : 'Calque masqué', 1200); };
 function openModel() {
   const c = $('#modelCv'), { m } = D; c.width = m.w; c.height = m.h; const x = c.getContext('2d');
@@ -642,7 +707,11 @@ function openModel() {
 $('#dModel').onclick = openModel; $('#model').onclick = () => $('#model').hidden = true;
 $('#dDone').onclick = async () => {
   const d = D; if (!d) return;
+  if (d.busy) return;
   if (!await ask({ title: 'Morceau terminé ?', text: 'Ton dessin sera mis de côté jusqu’au collage. Tu pourras encore le reprendre en attendant.', ok: 'Envoyer' })) return;
+  sendPiece(d);
+};
+async function sendPiece(d, quiet = false) {
   const out = el('canvas'); out.width = d.m.w; out.height = d.m.h; const x = out.getContext('2d'); x.drawImage(d.paper, 0, 0); x.drawImage(d.painter.paint, 0, 0);
   const blob = await canvasBlob(out, 'image/jpeg', .9); out.width = 0;
   try {
@@ -651,9 +720,9 @@ $('#dDone').onclick = async () => {
     } else {
       await api(`/${d.g.code}/piece/${d.i}`, { token: d.g.rec.tokens[d.i], hostKey: d.g.rec.hostKey, style: d.style, name: d.name, image: await blobToDataURL(blob) });
     }
-    toast('Morceau envoyé ! 🎉'); await leaveDraw();
-  } catch (e) { toast(e.message, 4000); }
-};
+    if (!quiet) toast('Morceau envoyé ! 🎉'); await leaveDraw(quiet); return true;
+  } catch (e) { toast(e.message, 4000); return false; }
+}
 
 // ---------- Collage ----------
 let R = null;

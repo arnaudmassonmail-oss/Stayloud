@@ -96,13 +96,15 @@ export class Painter {
   redo() { if (!this.redoStack.length) return false; this.undoStack.push(this.snapshot()); this.restore(this.redoStack.pop()); this.changed++; return true; }
   load(img) { this.pctx.drawImage(img, 0, 0); }
 
-  begin(x, y, pressure = .5) {
-    this.undoStack.push(this.snapshot()); if (this.undoStack.length > 15) this.undoStack.shift(); this.redoStack = [];
+  pushUndo() { this.undoStack.push(this.snapshot()); if (this.undoStack.length > 15) this.undoStack.shift(); this.redoStack = []; }
+  // record = false : pas de point d'annulation pour ce trait (dessin automatique).
+  begin(x, y, pressure = .5, record = true) {
+    if (record) this.pushUndo();
     const s = this.active = { x, y, p: pressure, dist: 0, last: { x, y }, t: performance.now(), seed: Math.random() * 1e4 };
     if (this.tool === 'draw' && this.kit.kind === 'bristle') {
       const n = 14; s.bristles = Array.from({ length: n }, (_, i) => ({ o: (i / (n - 1) - .5) * 2 + (Math.random() - .5) * .12, a: .45 + Math.random() * .55, w: .5 + Math.random() * .9 }));
     }
-    this.sctx.clearRect(0, 0, this.w, this.h);
+    if (!this.batch) this.sctx.clearRect(0, 0, this.w, this.h);
     this.dab(x, y, pressure, 0, 0, true);
   }
   move(x, y, pressure = .5) {
@@ -119,10 +121,14 @@ export class Painter {
   }
   end() {
     if (!this.active) return;
-    if (this.usesStroke) this.commitStroke(this.pctx);
-    this.sctx.clearRect(0, 0, this.w, this.h); this.active = null; this.changed++;
+    if (!this.batch) { if (this.usesStroke) this.commitStroke(this.pctx); this.sctx.clearRect(0, 0, this.w, this.h); }
+    this.active = null; this.changed++;
   }
-  cancel() { if (!this.active) return; this.sctx.clearRect(0, 0, this.w, this.h); this.active = null; this.restore(this.undoStack.pop()); this.changed++; }
+  // Plusieurs traits d'encre transparente posés en une seule couche (dessin automatique) :
+  // ils ne foncent pas là où ils se chevauchent.
+  beginBatch() { this.batch = true; this.sctx.clearRect(0, 0, this.w, this.h); }
+  endBatch() { if (!this.batch) return; this.batch = false; if (this.usesStroke) this.commitStroke(this.pctx); this.sctx.clearRect(0, 0, this.w, this.h); this.changed++; }
+  cancel() { if (!this.active) return; this.sctx.clearRect(0, 0, this.w, this.h); this.active = null; if (this.undoStack.length) this.restore(this.undoStack.pop()); this.changed++; }
   get usesStroke() { return this.tool === 'draw' && ['marker', 'water', 'bristle'].includes(this.kit.kind); }
   // Pose le trait transparent en cours sur `ctx` (dessin final ou aperçu).
   commitStroke(ctx) {

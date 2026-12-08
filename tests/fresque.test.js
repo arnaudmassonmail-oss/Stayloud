@@ -134,3 +134,39 @@ test("API: bad requests are refused", async () => {
   assert.equal((await fetch(`${B}/../../etc`)).status, 404);
   assert.equal((await post(`/AAAAAA/join`, { name: "x" })).status, 404);
 });
+
+// ---------- L'IA qui dessine (public/fresque/autodraw.js) ----------
+import { analyse, plan, nearest } from "../public/fresque/autodraw.js";
+// Image test : moitié gauche rouge vif, moitié droite blanche, tout dans le morceau.
+function halfImage(w, h) {
+  const px = new Uint8ClampedArray(w * h * 4), m = new Uint8Array(w * h).fill(1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = (y * w + x) * 4, red = x < w / 2; px[p] = red ? 228 : 255; px[p + 1] = red ? 0 : 255; px[p + 2] = red ? 43 : 255; px[p + 3] = 255; }
+  return { px, m };
+}
+const kitOf = (palette, paper, sizes = [5, 12, 26]) => ({ palette, paper, sizes, alpha: .7 });
+test("AI: nearest palette colour, paper means leave blank", () => {
+  assert.equal(nearest([230, 5, 40], [[0, 0, 0], [228, 0, 43]], [255, 255, 255]), 1);
+  assert.equal(nearest([250, 250, 250], [[0, 0, 0], [228, 0, 43]], [255, 255, 255]), -1);
+});
+test("AI: edges are found where the photo changes", () => {
+  const w = 120, h = 80, { px, m } = halfImage(w, h), A = analyse(px, w, h, m, 2);
+  const strong = []; for (let q = 0; q < A.mag.length; q++) if (A.mag[q] > A.edge) strong.push(q % A.dw);
+  assert.ok(strong.length > 0 && strong.every(x => Math.abs(x - A.dw / 2) <= 3), "edge on the middle line");
+});
+test("AI: colour styles paint the red half only, in red", () => {
+  const w = 160, h = 100, { px, m } = halfImage(w, h), A = analyse(px, w, h, m, 2);
+  const kit = kitOf(["#111111", "#e4002b", "#0057b8"], "#ffffff");
+  const env = { current: () => () => [255, 255, 255] };
+  const strokes = [...plan("posca", kit, A, w, h, 1, Math.random, env)].filter(s => s.pts);
+  const fills = strokes.filter(s => s.color === 1);
+  assert.ok(fills.length > 5);
+  assert.ok(fills.every(s => s.pts[0][0] < w / 2 + 4), "no red on the white half");
+  assert.ok(strokes.some(s => s.color === 0), "a black outline, as with a real Posca");
+});
+test("AI: pencil hatches the dark half and leaves the white half", () => {
+  const w = 160, h = 100, { px, m } = halfImage(w, h), A = analyse(px, w, h, m, 2);
+  const kit = kitOf(["#2a2a2a", "#3d3d3d", "#5a5a5a", "#7a7a7a"], "#fbfaf6", [2, 4, 9]);
+  const pts = [...plan("graphite", kit, A, w, h, 1, Math.random, { current: () => () => [255, 255, 255] })].filter(s => s.pts && s.size === 1).flatMap(s => s.pts);
+  assert.ok(pts.length > 50);
+  assert.ok(pts.filter(p => p[0] > w / 2 + 6).length / pts.length < 0.05, "almost nothing on the white half");
+});
