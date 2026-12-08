@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Fresque – dessiner une photo à plusieurs</title>
+<meta name="description" content="Une photo déchirée en morceaux, chacun dessine le sien dans un style imposé (fusain, Posca, feutre, aquarelle…), puis on recolle le tout.">
+<meta name="theme-color" content="#1b1714">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+:root{
+  --bg:#1b1714;--panel:#262019;--panel2:#312920;--line:#43382c;--text:#f6efe4;--muted:#b3a593;
+  --accent:#ff7a45;--accent-ink:#2a0d00;--ok:#7bd88f;--warn:#ffc857;--bad:#ff6b6b;--paper:#f6f1e6;--r:16px;
+  --sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{overflow-x:hidden;-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+.screen{display:none;min-height:100%}.screen.on{display:block}
+.wrap{max-width:720px;margin:0 auto;padding:calc(16px + var(--st)) 16px calc(28px + var(--sb))}
+h1{font:800 34px/1.1 Georgia,"Times New Roman",serif;margin:10px 0 4px;letter-spacing:-.01em}
+h1 em{color:var(--accent);font-style:italic}
+h2{font-size:15px;margin:26px 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.sub{color:var(--muted);margin:0 0 22px}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:15px 18px;border-radius:var(--r);background:var(--panel2);font-weight:650;border:1px solid var(--line)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.small{width:auto;padding:9px 14px;font-size:15px}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:10px;align-items:center}.row>.grow{flex:1}
+.stack>*+*{margin-top:10px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.round{width:44px;height:44px;border-radius:50%;background:var(--panel2);font-size:20px;flex:none;display:grid;place-items:center}
+.top .t{flex:1;min-width:0;font-weight:700;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input[type=text]{width:100%;padding:14px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit}
+input[type=text]:focus{outline:2px solid var(--accent);border-color:transparent}
+.code-in{text-transform:uppercase;letter-spacing:.25em;font-weight:700;text-align:center}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{padding:9px 13px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:15px}
+.pill.on{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:650}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.list>*+*{margin-top:10px}
+.gitem{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.gitem img{width:58px;height:58px;border-radius:10px;object-fit:cover;background:#000;flex:none}
+.gitem b{display:block}.gitem small{color:var(--muted)}
+.empty{color:var(--muted);text-align:center;padding:22px 10px;border:1px dashed var(--line);border-radius:var(--r)}
+.how{color:var(--muted);font-size:14.5px;padding-left:20px}.how li{margin:5px 0}
+.stepper{display:flex;align-items:center;gap:14px}
+.stepper button{width:46px;height:46px;border-radius:50%;background:var(--panel2);font-size:24px;border:1px solid var(--line)}
+.stepper b{font-size:30px;min-width:40px;text-align:center}
+.preview{position:relative;border-radius:var(--r);overflow:hidden;background:#000;margin-top:6px}
+.preview img,.preview canvas{display:block;width:100%}
+.preview canvas{position:absolute;inset:0;height:100%;image-rendering:auto}
+.reseed{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:8px 12px;font-size:14px;backdrop-filter:blur(6px)}
+.pick{aspect-ratio:4/3;display:grid;place-items:center;border:2px dashed var(--line);border-radius:var(--r);color:var(--muted);text-align:center;width:100%;font-size:17px}
+.pick span{font-size:44px;display:block}
+.styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.sty{display:flex;align-items:center;gap:8px;padding:11px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);text-align:left;font-size:15px}
+.sty.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.sty i{font-style:normal;font-size:20px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;background:var(--panel);border-radius:12px;border:1px solid var(--line)}
+.switch small{display:block;color:var(--muted)}
+.tog{width:52px;height:32px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:.2s}
+.tog::after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:.2s}
+.tog.on{background:var(--accent)}.tog.on::after{left:23px}
+.share{text-align:center}
+.share .code{font:800 36px/1.1 ui-monospace,Menlo,monospace;letter-spacing:.2em;margin:4px 0 8px;color:var(--accent)}
+.share small{color:var(--muted);word-break:break-all}
+.bar{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:6px 0 2px}.bar i{display:block;height:100%;background:var(--ok);transition:width .4s}
+.pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.piece{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:8px;text-align:left;position:relative}
+.piece canvas{display:block;width:100%;border-radius:8px;background:#0f0c0a}
+.piece b{display:block;margin-top:6px;font-size:15px}
+.piece small{display:block;color:var(--muted);font-size:13px;line-height:1.3}
+.piece.done small.st{color:var(--ok)}.piece.mine{border-color:var(--accent)}
+.piece .rel{margin-top:6px;font-size:13px;color:var(--bad)}
+.toast{position:fixed;left:50%;bottom:calc(24px + var(--sb));transform:translateX(-50%);background:#000d;color:#fff;padding:11px 16px;border-radius:12px;z-index:99;max-width:90vw;text-align:center;font-size:15px;pointer-events:none;transition:opacity .3s}
+.modal{position:fixed;inset:0;background:#000c;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;width:100%;max-width:420px;max-height:90vh;overflow:auto}
+.modal h3{margin:0 0 8px;font-size:20px}.modal p{color:var(--muted);margin:0 0 14px}
+
+/* ---------- Dessin ---------- */
+#draw{position:fixed;inset:0;background:#120f0d;display:none;flex-direction:column}
+#draw.on{display:flex}
+.dtop{display:flex;align-items:center;gap:8px;padding:calc(8px + var(--st)) 10px 8px;background:var(--bg);border-bottom:1px solid var(--line)}
+.dtop .t{flex:1;min-width:0;line-height:1.2}.dtop .t b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dtop .t small{color:var(--muted)}
+.ib{min-width:42px;height:42px;border-radius:12px;background:var(--panel2);display:grid;place-items:center;font-size:19px;padding:0 8px}
+.ib.on{background:var(--accent);color:var(--accent-ink)}
+.ib.go{background:var(--ok);color:#06210c;font-weight:700;font-size:15px;padding:0 14px}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;background:radial-gradient(circle at 50% 40%,#2a231d,#120f0d)}
+#cv{position:absolute;left:0;top:0;transform-origin:0 0;touch-action:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
+#mini{position:absolute;right:10px;top:10px;width:84px;border-radius:6px;opacity:.9;pointer-events:none;box-shadow:0 2px 8px #0008}
+.dbot{background:var(--bg);border-top:1px solid var(--line);padding:8px 10px calc(8px + var(--sb))}
+.tools{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}
+.tools::-webkit-scrollbar,.pal::-webkit-scrollbar{display:none}
+.tools .sep{width:1px;height:28px;background:var(--line);flex:none;margin:0 2px}
+.sz{width:42px;height:42px;border-radius:12px;background:var(--panel2);display:grid;place-items:center;flex:none}
+.sz i{display:block;border-radius:50%;background:var(--text)}
+.sz.on{outline:2px solid var(--accent)}
+.pal{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 2px;scrollbar-width:none}
+.sw{width:36px;height:36px;border-radius:50%;flex:none;border:2px solid #0006;position:relative}
+.sw.on{outline:3px solid var(--text);outline-offset:2px}
+.sw em{position:absolute;bottom:-3px;left:50%;transform:translateX(-50%);font:600 9px system-ui;color:var(--muted);font-style:normal;white-space:nowrap}
+#model{position:fixed;inset:0;background:#000e;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px}
+#model canvas{max-width:100%;max-height:70vh;filter:drop-shadow(0 6px 18px #000)}
+#model p{color:var(--muted);margin:0;text-align:center}
+
+/* ---------- Révélation ---------- */
+#reveal{position:fixed;inset:0;background:#0f0c0a;display:none;flex-direction:column}
+#reveal.on{display:flex}
+#rstage{flex:1;display:grid;place-items:center;overflow:hidden;position:relative}
+#rcv,#rphoto{max-width:100%;max-height:100%;display:block}
+#rphoto{position:absolute;margin:auto;inset:0;opacity:0;transition:opacity .25s;pointer-events:none}
+#rphoto.on{opacity:1}
+#rstatus{position:absolute;color:var(--muted);font-size:15px}
+.rbot{padding:10px 12px calc(12px + var(--sb));background:var(--bg);border-top:1px solid var(--line)}
+.rbot .row{flex-wrap:wrap;justify-content:center}
+.credits{color:var(--muted);font-size:13.5px;text-align:center;margin-top:8px;line-height:1.5}
+</style>
+</head>
+<body>
+
+<!-- Accueil -->
+<section class="screen on" id="home"><div class="wrap">
+  <h1>Fres<em>que</em></h1>
+  <p class="sub">Une photo déchirée en morceaux. Chacun dessine le sien dans un style imposé — fusain, Posca, feutre, aquarelle… — puis on recolle tout pour voir ce que ça donne.</p>
+  <div class="stack">
+    <button class="btn primary" id="newBtn">＋ Nouvelle fresque</button>
+    <div class="row"><input type="text" class="code-in grow" id="joinCode" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters"><button class="btn small" id="joinBtn">Rejoindre</button></div>
+  </div>
+  <h2>Mes fresques</h2>
+  <div class="list" id="myGames"></div>
+  <h2>Comment ça marche</h2>
+  <ol class="how">
+    <li>Choisis une photo et le nombre de morceaux : elle est déchirée au hasard.</li>
+    <li>Chaque morceau reçoit un style : le même pour tous, tiré au sort, ou au choix.</li>
+    <li>Chacun dessine son morceau, sans voir ceux des autres — sur un seul téléphone qu’on se passe, ou chacun sur le sien avec le code de la partie.</li>
+    <li>Quand tout le monde a fini : on recolle les morceaux !</li>
+  </ol>
+</div></section>
+
+<!-- Création -->
+<section class="screen" id="create"><div class="wrap">
+  <div class="top"><button class="round" data-home>←</button><div class="t">Nouvelle fresque</div></div>
+  <input type="file" id="file" accept="image/*" hidden>
+  <button class="pick" id="pick"><div><span>🖼️</span>Choisir une photo</div></button>
+  <div class="preview" id="prev" hidden><img id="prevImg" alt=""><canvas id="prevCv"></canvas><button class="reseed" id="reseed">🎲 Autre déchirure</button></div>
+  <div id="opts" hidden>
+    <h2>Nombre de morceaux</h2>
+    <div class="stepper"><button id="nMinus">−</button><b id="nVal">6</b><button id="nPlus">+</button></div>
+    <h2>Styles</h2>
+    <div class="pills" id="styleMode">
+      <button class="pill on" data-v="random">🎲 Tirés au sort</button>
+      <button class="pill" data-v="same">Le même pour tous</button>
+      <button class="pill" data-v="choice">Chacun choisit</button>
+    </div>
+    <div class="styles" id="sameStyle" hidden style="margin-top:10px"></div>
+    <p class="sub" id="styleHint" style="margin:10px 0 0;font-size:14px"></p>
+    <h2>Où dessine-t-on ?</h2>
+    <div class="pills" id="where">
+      <button class="pill on" data-v="online">📱📱 Chacun sur son téléphone</button>
+      <button class="pill" data-v="local">📱 Sur ce téléphone, on se le passe</button>
+    </div>
+    <h2>Options</h2>
+    <div class="stack">
+      <input type="text" id="title" maxlength="30" placeholder="Nom de la fresque (facultatif)">
+      <div class="switch"><div>Calque autorisé<small>La photo peut s’afficher en transparence sous le dessin.</small></div><button class="tog on" id="trace"></button></div>
+    </div>
+    <div style="margin-top:22px"><button class="btn primary" id="createGo">✂️ Déchirer la photo</button></div>
+  </div>
+</div></section>
+
+<!-- Partie -->
+<section class="screen" id="lobby"><div class="wrap">
+  <div class="top"><button class="round" data-home>←</button><div class="t" id="lTitle"></div><button class="round" id="lMenu">⋯</button></div>
+  <div class="card share" id="lShare" hidden>
+    <div style="color:var(--muted);font-size:14px">Code de la partie</div>
+    <div class="code" id="lCode"></div>
+    <button class="btn small" id="lShareBtn" style="margin:0 auto 8px">📤 Inviter</button>
+    <small id="lLink"></small>
+  </div>
+  <div style="margin-top:14px"><div class="row"><span class="grow" id="lProg"></span></div><div class="bar"><i id="lBar" style="width:0"></i></div></div>
+  <div class="stack" style="margin-top:14px" id="lActions"></div>
+  <h2>Les morceaux</h2>
+  <div class="pieces" id="lPieces"></div>
+  <p class="sub" style="margin-top:16px;font-size:14px" id="lHint"></p>
+</div></section>
+
+<!-- Dessin -->
+<section id="draw">
+  <div class="dtop">
+    <button class="ib" id="dBack">←</button>
+    <div class="t"><b id="dTitle"></b><small id="dSub"></small></div>
+    <button class="ib" id="dModel" title="Voir le modèle">👁</button>
+    <button class="ib" id="dTrace" title="Calque">◐</button>
+    <button class="ib go" id="dDone">Fini ✓</button>
+  </div>
+  <div id="stage"><canvas id="cv"></canvas><canvas id="mini"></canvas></div>
+  <div class="dbot">
+    <div class="tools" id="dTools"></div>
+    <div class="pal" id="dPal"></div>
+  </div>
+</section>
+<div id="model" hidden><canvas id="modelCv"></canvas><p>Ton morceau de la photo · touche pour revenir au dessin</p></div>
+
+<!-- Révélation -->
+<section id="reveal">
+  <div class="dtop"><button class="ib" id="rBack">←</button><div class="t"><b id="rTitle"></b><small id="rSub"></small></div><button class="ib" id="rReplay" title="Rejouer">↻</button></div>
+  <div id="rstage"><canvas id="rcv"></canvas><img id="rphoto" alt=""><div id="rstatus"></div></div>
+  <div class="rbot">
+    <div class="row">
+      <button class="btn small" id="rPeek">👁 Photo (maintenir)</button>
+      <button class="btn small" id="rMode">🧩 Bord à bord</button>
+      <button class="btn small primary" id="rSave">💾 Enregistrer</button>
+    </div>
+    <div class="credits" id="rCredits"></div>
+  </div>
+</section>
+
+<div class="toast" id="toast" style="opacity:0"></div>
+
+<script type="module">
+import { makeTear, workSize, tornDistance, vnoise, rng, STYLES, assignStyles } from './tear.js';
+import { KITS, Painter, paperCanvas } from './brushes.js';
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v); } for (const c of kids) if (c != null) e.append(c); return e; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const styleLabel = s => s ? `${STYLES[s].emoji} ${STYLES[s].name}` : 'Style au choix';
+let toastT;
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, ms); }
+function ask({ title, text = '', input = null, ok = 'OK', cancel = 'Annuler', danger = false }) {
+  return new Promise(res => {
+    const inp = input != null ? el('input', { type: 'text', maxlength: '30', placeholder: input.placeholder || '' }) : null;
+    if (inp) inp.value = input.value || '';
+    const close = v => { m.remove(); res(v); };
+    const okB = el('button', { class: 'btn primary', onclick: () => { if (inp && !inp.value.trim()) return inp.focus(); close(inp ? inp.value.trim() : true); } }, ok);
+    if (danger) okB.style.background = 'var(--bad)';
+    const m = el('div', { class: 'modal', onclick: e => { if (e.target === m) close(null); } },
+      el('div', { class: 'box' }, el('h3', {}, title), text ? el('p', {}, text) : null, inp, el('div', { class: 'stack', style: 'margin-top:14px' }, okB, cancel ? el('button', { class: 'btn', onclick: () => close(null) }, cancel) : null)));
+    document.body.append(m); if (inp) { setTimeout(() => inp.focus(), 50); inp.addEventListener('keydown', e => { if (e.key === 'Enter') okB.click(); }); }
+  });
+}
+
+// ---------- Stockage local (IndexedDB) ----------
+const dbp = new Promise((res, rej) => { const r = indexedDB.open('fresque', 1); r.onupgradeneeded = () => { r.result.createObjectStore('games', { keyPath: 'id' }); r.result.createObjectStore('drafts'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idb(store, mode, fn) { const db = await dbp; return new Promise((res, rej) => { const tx = db.transaction(store, mode), st = tx.objectStore(store); const r = fn(st); tx.oncomplete = () => res(r && 'result' in r ? r.result : undefined); tx.onerror = () => rej(tx.error); }); }
+const dbGet = (s, k) => idb(s, 'readonly', st => st.get(k));
+const dbPut = (s, v, k) => idb(s, 'readwrite', st => k === undefined ? st.put(v) : st.put(v, k));
+const dbDel = (s, k) => idb(s, 'readwrite', st => st.delete(k));
+const dbAll = s => idb(s, 'readonly', st => st.getAll());
+
+// ---------- Réseau ----------
+async function api(path, body) {
+  const r = await fetch('/api/fresque' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+  let j = {}; try { j = await r.json(); } catch { }
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Pas de connexion au serveur.'), { status: r.status });
+  return j;
+}
+const blobToDataURL = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+const canvasBlob = (c, type = 'image/jpeg', q = .9) => new Promise(res => c.toBlob(res, type, q));
+function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.decoding = 'async'; i.onload = () => res(i); i.onerror = () => rej(new Error('Image illisible')); i.src = src; }); }
+async function blobImg(b) { const u = URL.createObjectURL(b); try { return await loadImg(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); } }
+
+const tears = new Map();
+function tearOf(g) { const k = `${g.seed}:${g.w}:${g.h}:${g.n}`; if (!tears.has(k)) { tears.set(k, makeTear(g)); if (tears.size > 6) tears.delete(tears.keys().next().value); } return tears.get(k); }
+const myName = () => localStorage.getItem('fresque-name') || '';
+async function askName(text) { const v = await ask({ title: 'Qui dessine ?', text, input: { placeholder: 'Prénom', value: myName() }, ok: 'C’est parti' }); if (v) localStorage.setItem('fresque-name', v); return v; }
+
+// ---------- Navigation ----------
+let screen = 'home', G = null, pollT = null;
+function show(id) {
+  screen = id; for (const s of document.querySelectorAll('.screen,#draw,#reveal')) s.classList.toggle('on', s.id === id);
+  clearInterval(pollT); window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-home]').forEach(b => b.onclick = () => { location.hash = ''; });
+window.addEventListener('hashchange', route);
+async function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (screen === 'draw') await leaveDraw(true);
+  if (/^[A-Za-z0-9]{6}$/.test(h)) return openOnline(h.toUpperCase());
+  if (h.startsWith('l-')) { const g = await dbGet('games', h); if (g) return openLobby(g); }
+  if (h === 'new') return openCreate();
+  show('home'); renderHome();
+}
+
+// ---------- Accueil ----------
+async function renderHome() {
+  const box = $('#myGames'); box.innerHTML = '';
+  const games = (await dbAll('games')).sort((a, b) => b.created - a.created);
+  if (!games.length) { box.append(el('div', { class: 'empty' }, 'Aucune fresque pour l’instant.')); return; }
+  for (const g of games) {
+    const img = el('img', { alt: '' });
+    if (g.thumb) { const u = URL.createObjectURL(g.thumb); img.src = u; }
+    const done = g.mode === 'local' ? g.pieces.filter(p => p.done).length : null;
+    box.append(el('button', { class: 'gitem', onclick: () => location.hash = g.mode === 'local' ? g.id : g.code }, img,
+      el('div', {}, el('b', {}, g.title || 'Fresque'), el('small', {}, g.mode === 'local' ? `Sur ce téléphone · ${done}/${g.n} morceaux` : `En ligne · code ${g.code}${g.hostKey ? ' · organisée par toi' : ''}`))));
+  }
+}
+$('#newBtn').onclick = () => location.hash = 'new';
+$('#joinBtn').onclick = () => { const c = $('#joinCode').value.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(c)) return toast('Le code fait 6 caractères.'); location.hash = c; };
+$('#joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#joinBtn').click(); });
+
+// ---------- Création ----------
+const C = { photo: null, w: 0, h: 0, seed: 0, n: 6, mode: 'random', same: 'posca', where: 'online', trace: true };
+function openCreate() { show('create'); }
+$('#pick').onclick = () => $('#file').click();
+$('#prevImg').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const img = await blobImg(f), { w, h } = workSize(img.naturalWidth, img.naturalHeight, 12);
+    const c = el('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+    C.photo = await canvasBlob(c, 'image/jpeg', .86); C.w = w; C.h = h; C.seed = (Math.random() * 2 ** 32) >>> 0;
+    if (C.photo.size > 3.8e6) C.photo = await canvasBlob(c, 'image/jpeg', .72);
+    $('#prevImg').src = URL.createObjectURL(C.photo); $('#prev').hidden = false; $('#pick').hidden = true; $('#opts').hidden = false;
+    drawPreview();
+  } catch { toast('Impossible de lire cette photo.'); }
+};
+function drawPreview() {
+  if (!C.photo) return;
+  const T = makeTear({ w: C.w, h: C.h, n: C.n, seed: C.seed }), { gw, gh, grid } = T, cv = $('#prevCv');
+  cv.width = gw; cv.height = gh; const x = cv.getContext('2d'), im = x.createImageData(gw, gh);
+  for (let y = 0; y < gh; y++) for (let X = 0; X < gw; X++) {
+    const p = y * gw + X, l = grid[p];
+    const edge = (X < gw - 1 && grid[p + 1] !== l) || (y < gh - 1 && grid[p + gw] !== l) || (X > 0 && grid[p - 1] !== l) || (y > 0 && grid[p - gw] !== l);
+    if (edge) { im.data[p * 4] = im.data[p * 4 + 1] = im.data[p * 4 + 2] = 255; im.data[p * 4 + 3] = 255; }
+    else if (l % 2) { im.data[p * 4 + 3] = 40; }
+  }
+  x.putImageData(im, 0, 0);
+}
+$('#reseed').onclick = () => { C.seed = (Math.random() * 2 ** 32) >>> 0; drawPreview(); };
+const setN = n => { C.n = Math.max(2, Math.min(12, n)); $('#nVal').textContent = C.n; drawPreview(); styleHint(); };
+$('#nMinus').onclick = () => setN(C.n - 1); $('#nPlus').onclick = () => setN(C.n + 1);
+function pills(id, key, after) { const box = $(id); box.onclick = e => { const b = e.target.closest('.pill'); if (!b) return; box.querySelectorAll('.pill').forEach(p => p.classList.toggle('on', p === b)); C[key] = b.dataset.v; after && after(); }; }
+pills('#styleMode', 'mode', styleHint); pills('#where', 'where', styleHint);
+function styleChips(box, cur, pick) {
+  box.innerHTML = '';
+  for (const [k, s] of Object.entries(STYLES)) box.append(el('button', { class: 'sty' + (k === cur ? ' on' : ''), onclick: () => pick(k) }, el('i', {}, s.emoji), s.name));
+}
+function styleHint() {
+  $('#sameStyle').hidden = C.mode !== 'same';
+  if (C.mode === 'same') styleChips($('#sameStyle'), C.same, k => { C.same = k; styleHint(); });
+  $('#styleHint').textContent = C.mode === 'random' ? `Chaque morceau reçoit un style différent, tiré au sort parmi ${Object.keys(STYLES).length}.` : C.mode === 'same' ? `Tout le monde dessine en ${STYLES[C.same].name.toLowerCase()}.` : 'Chacun choisit son style avant de dessiner.';
+}
+styleHint();
+$('#trace').onclick = () => { C.trace = !C.trace; $('#trace').classList.toggle('on', C.trace); };
+$('#createGo').onclick = async () => {
+  if (!C.photo) return;
+  const b = $('#createGo'); b.disabled = true; b.textContent = '✂️ Ça déchire…';
+  try {
+    const styles = assignStyles(C.mode, C.n, C.seed, C.same), title = $('#title').value.trim() || 'Fresque';
+    const thumb = await makeThumb(C.photo);
+    const base = { title, n: C.n, seed: C.seed, w: C.w, h: C.h, allowTrace: C.trace, styleMode: C.mode, created: Date.now(), thumb };
+    if (C.where === 'local') {
+      const g = { ...base, id: 'l-' + Date.now().toString(36), mode: 'local', photo: C.photo, revealed: false, pieces: styles.map(s => ({ style: s, name: '', done: false, image: null, updated: 0 })) };
+      await dbPut('games', g); location.hash = g.id;
+    } else {
+      const j = await api('', { ...base, thumb: undefined, styles, photo: await blobToDataURL(C.photo) });
+      await dbPut('games', { id: 'o-' + j.code, mode: 'online', code: j.code, hostKey: j.hostKey, title, n: C.n, created: base.created, thumb, tokens: {} });
+      location.hash = j.code;
+      setTimeout(() => share(j.code, title), 600);
+    }
+    Object.assign(C, { photo: null }); $('#prev').hidden = true; $('#pick').hidden = false; $('#opts').hidden = true; $('#title').value = '';
+  } catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = '✂️ Déchirer la photo';
+};
+async function makeThumb(blob) { const i = await blobImg(blob), c = el('canvas'), k = 160 / Math.max(i.naturalWidth, i.naturalHeight); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return canvasBlob(c, 'image/jpeg', .7); }
+async function share(code, title) {
+  const url = `${location.origin}/fresque/#${code}`, text = `Viens dessiner un morceau de « ${title} » ! Code : ${code}`;
+  try { if (navigator.share) return await navigator.share({ title: 'Fresque', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Lien copié !'); } catch { toast(url, 6000); }
+}
+
+// ---------- Partie ----------
+// G : { mode, title, n, seed, w, h, allowTrace, styleMode, revealed, pieces:[{style,name,state}], rec (enregistrement local) }
+async function openOnline(code) {
+  show('lobby'); $('#lTitle').textContent = 'Chargement…'; $('#lPieces').innerHTML = ''; $('#lActions').innerHTML = '';
+  let rec = await dbGet('games', 'o-' + code);
+  try {
+    const m = await api('/' + code);
+    if (!rec) { rec = { id: 'o-' + code, mode: 'online', code, title: m.title, n: m.n, created: Date.now(), tokens: {} }; await dbPut('games', rec); }
+    if (!rec.thumb) fetch(`/api/fresque/${code}/photo`).then(r => r.blob()).then(makeThumb).then(t => { rec.thumb = t; dbPut('games', rec); }).catch(() => { });
+    G = { ...m, mode: 'online', rec }; renderLobby();
+    pollT = setInterval(refreshOnline, 4000);
+  } catch (e) {
+    $('#lTitle').textContent = 'Partie introuvable';
+    $('#lActions').append(el('div', { class: 'empty' }, e.message), rec ? el('button', { class: 'btn', onclick: async () => { await dbDel('games', rec.id); location.hash = ''; } }, 'Retirer de ma liste') : null);
+  }
+}
+async function refreshOnline() {
+  if (screen !== 'lobby' || !G || G.mode !== 'online' || document.hidden) return;
+  try { const m = await api('/' + G.code); const was = JSON.stringify(G.pieces) + G.revealed; Object.assign(G, m); if (was !== JSON.stringify(G.pieces) + G.revealed) renderLobby(); } catch { }
+}
+function openLobby(g) {
+  G = { ...g, rec: g, pieces: g.pieces.map(p => ({ style: p.style, name: p.name, state: p.done ? 'done' : 'free', updated: p.updated })) };
+  show('lobby'); renderLobby();
+}
+const isHost = () => G.mode === 'local' || !!G.rec?.hostKey;
+const myPieces = () => G.mode === 'online' ? Object.keys(G.rec.tokens || {}).map(Number).filter(i => i < G.n) : [];
+
+function miniMap(T, hi, states, cv, scale = 1) {
+  const { gw, gh, grid } = T, w = Math.round(gw / 4 * scale), h = Math.round(gh / 4 * scale), x = cv.getContext('2d');
+  cv.width = w; cv.height = h; const im = x.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) {
+    const gx = Math.floor(X * gw / w), gy = Math.floor(y * gh / h), l = grid[gy * gw + gx], p = (y * w + X) * 4;
+    const edge = grid[gy * gw + Math.min(gw - 1, gx + Math.ceil(gw / w))] !== l || grid[Math.min(gh - 1, gy + Math.ceil(gh / h)) * gw + gx] !== l;
+    const c = edge ? [15, 12, 10] : l === hi ? [255, 122, 69] : states?.[l] === 'done' ? [80, 110, 80] : [70, 58, 46];
+    im.data[p] = c[0]; im.data[p + 1] = c[1]; im.data[p + 2] = c[2]; im.data[p + 3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+}
+
+function renderLobby() {
+  const g = G, T = tearOf(g), done = g.pieces.filter(p => p.state === 'done').length, mine = myPieces();
+  $('#lTitle').textContent = g.title;
+  $('#lShare').hidden = g.mode !== 'online';
+  if (g.mode === 'online') { $('#lCode').textContent = g.code; $('#lLink').textContent = `${location.host}/fresque/#${g.code}`; }
+  $('#lProg').textContent = `${done} / ${g.n} morceaux dessinés`; $('#lBar').style.width = (done / g.n * 100) + '%';
+  const A = $('#lActions'); A.innerHTML = '';
+  const all = done === g.n;
+  if (all || g.revealed) A.append(el('button', { class: 'btn primary', onclick: openReveal }, '🧩 Recoller la fresque !'));
+  if (g.mode === 'online' && !all) {
+    const todo = mine.filter(i => g.pieces[i].state !== 'done'), free = g.pieces.some(p => p.state === 'free');
+    if (todo.length) A.append(el('button', { class: 'btn primary', onclick: () => startDraw(todo[0]) }, `✏️ Continuer mon morceau (n° ${todo[0] + 1})`));
+    else if (free) A.append(el('button', { class: mine.length ? 'btn' : 'btn primary', onclick: joinOnline }, mine.length ? '✏️ Dessiner un autre morceau' : '✏️ Je dessine un morceau !'));
+    if (isHost() && !g.revealed && done > 0) A.append(el('button', { class: 'btn', onclick: async () => { if (await ask({ title: 'Recoller maintenant ?', text: 'Les morceaux pas encore dessinés resteront blancs. Tout le monde verra la fresque.', ok: 'Recoller' })) { try { Object.assign(G, (await api(`/${g.code}/host`, { hostKey: g.rec.hostKey, action: 'reveal' })).game); renderLobby(); openReveal(); } catch (e) { toast(e.message); } } } }, '⏩ Recoller sans attendre'));
+  }
+  if (g.mode === 'local' && !all && done) A.append(el('button', { class: 'btn', onclick: async () => { if (await ask({ title: 'Recoller maintenant ?', text: 'Les morceaux pas encore dessinés resteront blancs.', ok: 'Recoller' })) openReveal(); } }, '⏩ Recoller sans attendre'));
+
+  const P = $('#lPieces'); P.innerHTML = '';
+  const states = g.pieces.map(p => p.state);
+  g.pieces.forEach((p, i) => {
+    const cv = el('canvas'); miniMap(T, i, states, cv, .5);
+    const isMine = mine.includes(i);
+    const st = p.state === 'done' ? `✓ Dessiné${p.name ? ' par ' + p.name : ''}` : p.state === 'taken' ? (isMine ? 'C’est le tien !' : `En cours${p.name ? ' · ' + p.name : ''}`) : 'Libre';
+    const card = el('button', { class: 'piece' + (p.state === 'done' ? ' done' : '') + (isMine ? ' mine' : ''), onclick: () => tapPiece(i) }, cv, el('b', {}, `Morceau ${i + 1}`), el('small', {}, styleLabel(p.style)), el('small', { class: 'st' }, st));
+    if (g.mode === 'online' && isHost() && p.state === 'taken' && !isMine) card.append(el('div', { class: 'rel' }, 'Libérer'));
+    P.append(card);
+  });
+  $('#lHint').textContent = g.mode === 'local' ? 'Touchez un morceau, passez le téléphone à la personne qui le dessine. Les dessins restent cachés jusqu’au collage.' : 'Les dessins des autres restent cachés jusqu’au collage. Cet écran se met à jour tout seul.';
+}
+async function tapPiece(i) {
+  const g = G, p = g.pieces[i];
+  if (g.mode === 'local') {
+    if (p.state === 'done' && !await ask({ title: `Morceau ${i + 1} déjà dessiné`, text: `${p.name || 'Quelqu’un'} l’a terminé. Le reprendre ?`, ok: 'Reprendre le dessin' })) return;
+    const name = p.state === 'done' ? p.name : await askName(`Morceau ${i + 1} · ${styleLabel(p.style)}. Passe le téléphone à la personne qui va le dessiner.`);
+    if (!name) return; return startDraw(i, name);
+  }
+  if (myPieces().includes(i)) return startDraw(i);
+  if (isHost() && p.state === 'taken') {
+    if (await ask({ title: `Libérer le morceau ${i + 1} ?`, text: `${p.name || 'Quelqu’un'} l’a pris mais ne l’a pas fini. Il redeviendra libre pour quelqu’un d’autre.`, ok: 'Libérer', danger: true })) {
+      try { Object.assign(G, (await api(`/${g.code}/host`, { hostKey: g.rec.hostKey, action: 'release', piece: i })).game); renderLobby(); } catch (e) { toast(e.message); }
+    }
+    return;
+  }
+  if (p.state === 'free') return joinOnline(i);
+  toast(p.state === 'done' ? 'Surprise : tu le verras au collage !' : 'Quelqu’un dessine déjà ce morceau.');
+}
+async function joinOnline(want) {
+  const name = await askName('Un morceau libre va t’être donné au hasard.' + (typeof want === 'number' ? '' : ''));
+  if (!name) return;
+  try {
+    const j = await api(`/${G.code}/join`, { name, piece: typeof want === 'number' ? want : undefined });
+    G.rec.tokens = { ...(G.rec.tokens || {}), [j.piece]: j.token }; await dbPut('games', G.rec); Object.assign(G, j.game);
+    await ask({ title: `Morceau ${j.piece + 1}`, text: `${styleLabel(G.pieces[j.piece].style)} — à toi de jouer !`, ok: 'Dessiner', cancel: null });
+    startDraw(j.piece, name);
+  } catch (e) { toast(e.message); refreshOnline(); }
+}
+$('#lShareBtn').onclick = () => share(G.code, G.title);
+$('#lMenu').onclick = async () => {
+  if (await ask({ title: 'Retirer cette fresque ?', text: G.mode === 'local' ? 'Elle sera effacée de ce téléphone, avec tous ses dessins.' : 'Elle disparaît de ta liste (la partie continue pour les autres ; tu peux la retrouver avec son code).', ok: 'Retirer', danger: true })) {
+    await dbDel('games', G.rec.id); for (let i = 0; i < G.n; i++) await dbDel('drafts', `${G.rec.id}:${i}`); location.hash = '';
+  }
+};
+
+// ---------- Dessin ----------
+let D = null;
+async function startDraw(i, name) {
+  const g = G, p = g.pieces[i];
+  let style = p.style;
+  const draftKey = `${g.rec.id}:${i}`, draft = await dbGet('drafts', draftKey);
+  if (!style) style = draft?.style || await pickStyle();
+  if (!style) return;
+  show('draw'); $('#dTitle').textContent = `Morceau ${i + 1} · ${STYLES[style].name}`; $('#dSub').textContent = 'Préparation…';
+  await sleep(30);
+  const T = tearOf(g), m = T.mask(i);
+  const photo = g.mode === 'local' ? await blobImg(g.rec.photo) : await loadImg(`/api/fresque/${g.code}/photo`);
+  const ref = el('canvas'); ref.width = m.w; ref.height = m.h; ref.getContext('2d').drawImage(photo, m.x * photo.naturalWidth / g.w, m.y * photo.naturalHeight / g.h, m.w * photo.naturalWidth / g.w, m.h * photo.naturalHeight / g.h, 0, 0, m.w, m.h);
+  const mask = el('canvas'); mask.width = m.w; mask.height = m.h; { const x = mask.getContext('2d'), im = x.createImageData(m.w, m.h); for (let k = 0; k < m.mask.length; k++) im.data[k * 4 + 3] = m.mask[k] * 255; x.putImageData(im, 0, 0); }
+  const painter = new Painter(m.w, m.h, style), paper = paperCanvas(style, m.w, m.h);
+  if (draft?.blob && draft.style === style) painter.load(await blobImg(draft.blob));
+  else if (g.mode === 'local' && g.rec.pieces[i].image && g.rec.pieces[i].style === style) { /* dessin rendu sans brouillon : on repart du papier */ }
+  const cv = $('#cv'); cv.width = m.w; cv.height = m.h;
+  D = { g, i, m, name: name || myName(), style, painter, paper, ref, mask, cv, ctx: cv.getContext('2d'), trace: 0, draftKey, dirty: true, seen: -1, s: 1, tx: 0, ty: 0, penSeen: false, saveT: 0 };
+  miniMap(T, i, null, $('#mini'), .5);
+  $('#dSub').textContent = `${D.name ? D.name + ' · ' : ''}deux doigts pour zoomer`;
+  $('#dTrace').hidden = !g.allowTrace;
+  $('#dTrace').classList.remove('on');
+  buildTools(); fit(); requestAnimationFrame(loop);
+  if (!draft) openModel();
+}
+function pickStyle() {
+  return new Promise(res => {
+    const box = el('div', { class: 'styles' });
+    const m = el('div', { class: 'modal', onclick: e => { if (e.target === m) { m.remove(); res(null); } } }, el('div', { class: 'box' }, el('h3', {}, 'Choisis ton style'), el('p', {}, 'Tu ne pourras plus en changer pour ce morceau.'), box));
+    styleChips(box, '', k => { m.remove(); res(k); }); document.body.append(m);
+  });
+}
+function buildTools() {
+  const P = D.painter, kit = P.kit, T = $('#dTools'); T.innerHTML = '';
+  const toolNames = { draw: ['✏️', 'Dessiner'], smudge: ['☝️', 'Estomper'], eraser: ['🧽', 'Gomme'] };
+  for (const t of kit.tools) T.append(el('button', { class: 'ib', 'data-tool': t, title: toolNames[t][1], onclick: () => { P.tool = t; syncTools(); } }, toolNames[t][0]));
+  T.append(el('span', { class: 'sep' }));
+  kit.sizes.forEach((s, k) => { const d = 6 + k * 7; T.append(el('button', { class: 'sz', 'data-size': k, title: kit.labels && kit.kind === 'solid' ? kit.labels[k] : '', onclick: () => { P.size = k; syncTools(); } }, el('i', { style: `width:${d}px;height:${d}px` }))); });
+  T.append(el('span', { class: 'sep' }));
+  T.append(el('button', { class: 'ib', title: 'Annuler', onclick: () => P.undo() || toast('Rien à annuler') }, '↶'));
+  T.append(el('button', { class: 'ib', title: 'Rétablir', onclick: () => P.redo() }, '↷'));
+  T.append(el('button', { class: 'ib', title: 'Recadrer', onclick: fit }, '⤢'));
+  const pal = $('#dPal'); pal.innerHTML = ''; pal.scrollLeft = 0;
+  kit.palette.forEach((c, k) => pal.append(el('button', { class: 'sw', 'data-color': c, style: `background:${c}`, onclick: () => { P.color = c; if (P.tool === 'eraser') P.tool = 'draw'; syncTools(); } }, kit.labels && kit.kind !== 'solid' && kit.labels[k] ? el('em', {}, kit.labels[k]) : null)));
+  syncTools();
+}
+function syncTools() {
+  const P = D.painter;
+  document.querySelectorAll('#dTools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === P.tool));
+  document.querySelectorAll('#dTools [data-size]').forEach(b => b.classList.toggle('on', +b.dataset.size === P.size));
+  document.querySelectorAll('#dPal [data-color]').forEach(b => b.classList.toggle('on', b.dataset.color === P.color));
+}
+function fit() {
+  const st = $('#stage').getBoundingClientRect(), s = Math.min(st.width / D.m.w, st.height / D.m.h) * .94;
+  D.fitS = s; D.s = s; D.tx = (st.width - D.m.w * s) / 2; D.ty = (st.height - D.m.h * s) / 2; applyT();
+}
+function applyT() { D.cv.style.transform = `translate(${D.tx}px,${D.ty}px) scale(${D.s})`; }
+function render() {
+  const { ctx, m, painter } = D;
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.clearRect(0, 0, m.w, m.h);
+  ctx.drawImage(D.paper, 0, 0);
+  ctx.drawImage(painter.paint, 0, 0);
+  if (painter.active && painter.usesStroke) painter.commitStroke(ctx);
+  if (D.trace) { ctx.globalAlpha = D.trace; ctx.drawImage(D.ref, 0, 0); ctx.globalAlpha = 1; }
+  ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(D.mask, 0, 0); ctx.globalCompositeOperation = 'source-over';
+}
+function loop() { if (!D || screen !== 'draw') return; const c = D.painter.changed; if (c !== D.seen || D.dirty) { D.seen = c; D.dirty = false; render(); } requestAnimationFrame(loop); }
+
+// Gestes : un doigt (ou le stylet) dessine, deux doigts déplacent et zooment.
+const pts = new Map(); let pinch = null, strokeId = null, strokeT = 0, blockUntilUp = false;
+const stage = $('#stage');
+const toCanvas = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left - D.tx) / D.s, (e.clientY - r.top - D.ty) / D.s]; };
+const pressure = e => e.pointerType === 'pen' ? Math.max(.05, e.pressure || .5) : .5;
+stage.addEventListener('pointerdown', e => {
+  if (!D) return; stage.setPointerCapture(e.pointerId);
+  if (e.pointerType === 'pen') D.penSeen = true;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+  const touches = [...pts.values()].filter(p => p.type === 'touch');
+  if (e.pointerType === 'touch' && (touches.length >= 2 || D.penSeen)) {
+    if (strokeId !== null && pts.get(strokeId)?.type === 'touch') { if (performance.now() - strokeT < 300) D.painter.cancel(); else D.painter.end(); strokeId = null; }
+    if (touches.length >= 2) startPinch(); blockUntilUp = true; return;
+  }
+  if (blockUntilUp || strokeId !== null) return;
+  if (e.button > 0) return;
+  strokeId = e.pointerId; strokeT = performance.now(); const [x, y] = toCanvas(e); D.painter.begin(x, y, pressure(e));
+});
+stage.addEventListener('pointermove', e => {
+  if (!D || !pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { ...pts.get(e.pointerId), x: e.clientX, y: e.clientY });
+  if (pinch) return movePinch();
+  if (e.pointerId !== strokeId) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of (evs.length ? evs : [e])) { const [x, y] = toCanvas(ev); D.painter.move(x, y, pressure(ev)); }
+});
+function up(e) {
+  if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId);
+  if (e.pointerId === strokeId) { D?.painter.end(); strokeId = null; scheduleSave(); }
+  if ([...pts.values()].filter(p => p.type === 'touch').length < 2) pinch = null;
+  if (!pts.size) blockUntilUp = false;
+}
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+function startPinch() { const [a, b] = [...pts.values()].filter(p => p.type === 'touch'); pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s: D.s, tx: D.tx, ty: D.ty }; }
+function movePinch() {
+  const [a, b] = [...pts.values()].filter(p => p.type === 'touch'); if (!b) return;
+  const r = stage.getBoundingClientRect(), d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const s = Math.max(D.fitS * .5, Math.min(D.fitS * 10, pinch.s * d / pinch.d));
+  const px = (pinch.mx - r.left - pinch.tx) / pinch.s, py = (pinch.my - r.top - pinch.ty) / pinch.s;
+  D.s = s; D.tx = mx - r.left - px * s; D.ty = my - r.top - py * s; applyT();
+}
+stage.addEventListener('wheel', e => {
+  if (!D) return; e.preventDefault(); const r = stage.getBoundingClientRect(), k = Math.exp(-e.deltaY * .002), s = Math.max(D.fitS * .5, Math.min(D.fitS * 10, D.s * k));
+  const px = (e.clientX - r.left - D.tx) / D.s, py = (e.clientY - r.top - D.ty) / D.s; D.s = s; D.tx = e.clientX - r.left - px * s; D.ty = e.clientY - r.top - py * s; applyT();
+}, { passive: false });
+window.addEventListener('resize', () => { if (D && screen === 'draw') fit(); });
+
+function scheduleSave() { clearTimeout(D.saveT); D.saveT = setTimeout(saveDraft, 1200); }
+async function saveDraft() { if (!D) return; const d = D; clearTimeout(d.saveT); const blob = await canvasBlob(d.painter.paint, 'image/png'); await dbPut('drafts', { blob, style: d.style, t: Date.now() }, d.draftKey); }
+async function leaveDraw(silent) {
+  if (!D) return; const d = D; await saveDraft(); D = null; pts.clear(); pinch = null; strokeId = null;
+  for (const c of [d.painter.paint, d.painter.stroke, d.paper, d.ref, d.mask, ...d.painter.undoStack, ...d.painter.redoStack]) c.width = c.height = 0;
+  if (!silent) G.mode === 'local' ? openLobby(await dbGet('games', G.rec.id)) : openOnline(G.code);
+}
+$('#dBack').onclick = () => leaveDraw();
+$('#dTrace').onclick = () => { D.trace = D.trace === 0 ? .3 : D.trace === .3 ? .6 : 0; $('#dTrace').classList.toggle('on', !!D.trace); D.dirty = true; toast(D.trace ? `Calque ${Math.round(D.trace * 100)} %` : 'Calque masqué', 1200); };
+function openModel() {
+  const c = $('#modelCv'), { m } = D; c.width = m.w; c.height = m.h; const x = c.getContext('2d');
+  x.drawImage(D.ref, 0, 0); x.globalCompositeOperation = 'destination-in'; x.drawImage(D.mask, 0, 0); x.globalCompositeOperation = 'source-over';
+  $('#model').hidden = false;
+}
+$('#dModel').onclick = openModel; $('#model').onclick = () => $('#model').hidden = true;
+$('#dDone').onclick = async () => {
+  const d = D; if (!d) return;
+  if (!await ask({ title: 'Morceau terminé ?', text: 'Ton dessin sera mis de côté jusqu’au collage. Tu pourras encore le reprendre en attendant.', ok: 'Envoyer' })) return;
+  const out = el('canvas'); out.width = d.m.w; out.height = d.m.h; const x = out.getContext('2d'); x.drawImage(d.paper, 0, 0); x.drawImage(d.painter.paint, 0, 0);
+  const blob = await canvasBlob(out, 'image/jpeg', .9); out.width = 0;
+  try {
+    if (d.g.mode === 'local') {
+      const rec = await dbGet('games', d.g.rec.id); Object.assign(rec.pieces[d.i], { done: true, image: blob, name: d.name, style: d.style, updated: Date.now() }); await dbPut('games', rec); G.rec = rec;
+    } else {
+      await api(`/${d.g.code}/piece/${d.i}`, { token: d.g.rec.tokens[d.i], hostKey: d.g.rec.hostKey, style: d.style, name: d.name, image: await blobToDataURL(blob) });
+    }
+    toast('Morceau envoyé ! 🎉'); await leaveDraw();
+  } catch (e) { toast(e.message, 4000); }
+};
+
+// ---------- Collage ----------
+let R = null;
+async function openReveal() {
+  const g = G; show('reveal'); $('#rTitle').textContent = g.title; $('#rSub').textContent = `${g.n} morceaux`; $('#rstatus').textContent = 'On recolle…';
+  const rc = $('#rcv'); rc.width = 1; rc.height = 1;
+  $('#rCredits').textContent = g.pieces.map((p, i) => `${i + 1}. ${p.name || '—'} · ${p.style ? STYLES[p.style].name : '—'}`).join('   ');
+  const T = tearOf(g), pieces = [], s = Math.max(1, g.w / 1800);
+  for (let i = 0; i < g.n; i++) {
+    $('#rstatus').textContent = `On recolle… ${i + 1}/${g.n}`; await sleep(16);
+    const m = T.mask(i), c = el('canvas'); c.width = m.w; c.height = m.h; const x = c.getContext('2d');
+    const p = g.pieces[i];
+    try {
+      const img = p.state !== 'done' ? null : g.mode === 'local' ? await blobImg(g.rec.pieces[i].image) : await loadImg(`/api/fresque/${g.code}/piece/${i}?v=${p.updated}`);
+      if (img) x.drawImage(img, 0, 0, m.w, m.h); else { x.fillStyle = '#f3efe6'; x.fillRect(0, 0, m.w, m.h); }
+    } catch { x.fillStyle = '#f3efe6'; x.fillRect(0, 0, m.w, m.h); }
+    // Bord déchiré : on découpe, et une frange de fibres blanches apparaît au bord.
+    const im = x.getImageData(0, 0, m.w, m.h), D2 = tornDistance(m), px = im.data;
+    for (let y = 0; y < m.h; y++) for (let X = 0; X < m.w; X++) {
+      const k = y * m.w + X; if (!m.mask[k]) { px[k * 4 + 3] = 0; continue; }
+      const band = (1.2 + 3.4 * vnoise((m.x + X) / 11, (m.y + y) / 11, g.seed + i)) * s, d = D2[k];
+      if (d < band) { const a = Math.min(1, (band - d) / (1.2 * s)) * (.75 + .25 * vnoise((m.x + X) / 2, (m.y + y) / 2, 9)); px[k * 4] += (252 - px[k * 4]) * a; px[k * 4 + 1] += (250 - px[k * 4 + 1]) * a; px[k * 4 + 2] += (244 - px[k * 4 + 2]) * a; }
+    }
+    x.putImageData(im, 0, 0);
+    const r = rng(g.seed + i * 977);
+    pieces.push({ c, x: m.x, y: m.y, w: m.w, h: m.h, jx: (r() - .5) * 8 * s, jy: (r() - .5) * 8 * s, jr: (r() - .5) * .014, sx: (r() - .5) * 1.4, sy: (r() - .5) * 1.4, sr: (r() - .5) * .9 });
+  }
+  $('#rstatus').textContent = '';
+  const photo = g.mode === 'local' ? URL.createObjectURL(g.rec.photo) : `/api/fresque/${g.code}/photo`;
+  $('#rphoto').src = photo;
+  R = { g, pieces, s, collage: true, t0: performance.now() };
+  sizeReveal(); requestAnimationFrame(revealLoop);
+}
+function sizeReveal() {
+  const { g } = R, st = $('#rstage').getBoundingClientRect(), pad = R.collage ? Math.round(g.w * .05) : 0, W = g.w + pad * 2, H = g.h + pad * 2;
+  const k = Math.min(1, Math.min(st.width * devicePixelRatio, 1600) / W, Math.min(st.height * devicePixelRatio, 1600) / H);
+  const c = $('#rcv'); c.width = Math.round(W * k); c.height = Math.round(H * k); R.k = k; R.pad = pad;
+  const css = Math.min(st.width / W, st.height / H); c.style.width = W * css + 'px'; c.style.height = H * css + 'px';
+  const ph = $('#rphoto'); ph.style.width = g.w * css + 'px'; ph.style.height = g.h * css + 'px';
+}
+function drawCollage(ctx, k, t, pad, collage) {
+  const { g, pieces, s } = R, W = g.w + pad * 2, H = g.h + pad * 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = collage ? '#2b241e' : '#0f0c0a'; ctx.fillRect(0, 0, W * k, H * k);
+  if (collage) { ctx.fillStyle = 'rgba(255,255,255,.025)'; for (let i = 0; i < 160; i++) ctx.fillRect(0, (i / 160) * H * k, W * k, (1 + (i * 7) % 3) * k); }
+  pieces.forEach((p, i) => {
+    const start = i * 0.28, u = Math.max(0, Math.min(1, (t - start) / 0.9)), e = 1 - Math.pow(1 - u, 3);
+    const fx = collage ? p.jx : 0, fy = collage ? p.jy : 0, fr = collage ? p.jr : 0;
+    const x = p.x + fx + (1 - e) * p.sx * g.w, y = p.y + fy + (1 - e) * p.sy * g.h, r = fr + (1 - e) * p.sr;
+    const cx = (pad + x + p.w / 2) * k, cy = (pad + y + p.h / 2) * k;
+    ctx.setTransform(k, 0, 0, k, 0, 0); ctx.translate(cx / k, cy / k); ctx.rotate(r); ctx.globalAlpha = Math.min(1, u * 3);
+    if (collage) { ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = (6 + (1 - e) * 30) * s * k; ctx.shadowOffsetY = (2 + (1 - e) * 14) * s * k; }
+    ctx.drawImage(p.c, -p.w / 2, -p.h / 2); ctx.shadowColor = 'transparent'; ctx.globalAlpha = 1;
+  });
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+function revealLoop(now) {
+  if (!R || screen !== 'reveal') return;
+  const t = (now - R.t0) / 1000, end = R.pieces.length * .28 + 1;
+  drawCollage($('#rcv').getContext('2d'), R.k, t, R.pad, R.collage);
+  if (t < end) requestAnimationFrame(revealLoop);
+}
+$('#rBack').onclick = async () => { R = null; G.mode === 'local' ? openLobby(await dbGet('games', G.rec.id)) : openOnline(G.code); };
+$('#rReplay').onclick = () => { if (!R) return; R.t0 = performance.now(); requestAnimationFrame(revealLoop); };
+$('#rMode').onclick = () => { if (!R) return; R.collage = !R.collage; $('#rMode').textContent = R.collage ? '🧩 Bord à bord' : '📜 Effet collage'; sizeReveal(); R.t0 = performance.now() - 1e5; requestAnimationFrame(revealLoop); };
+const peek = on => e => { e.preventDefault(); $('#rphoto').classList.toggle('on', on); };
+$('#rPeek').addEventListener('pointerdown', peek(true)); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('#rPeek').addEventListener(ev, peek(false));
+$('#rPeek').addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('resize', () => { if (R && screen === 'reveal') { sizeReveal(); R.t0 = performance.now() - 1e5; requestAnimationFrame(revealLoop); } });
+$('#rSave').onclick = async () => {
+  if (!R) return; const { g } = R, pad = R.pad, c = el('canvas'); c.width = g.w + pad * 2; c.height = g.h + pad * 2;
+  drawCollage(c.getContext('2d'), 1, 1e5, pad, R.collage);
+  const blob = await canvasBlob(c, 'image/jpeg', .92); c.width = 0;
+  const name = `${(g.title || 'fresque').replace(/[^\p{L}\p{N}]+/gu, '-')}.jpg`, file = new File([blob], name, { type: 'image/jpeg' });
+  try { if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], title: g.title }); } catch (e) { if (e.name === 'AbortError') return; }
+  const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); toast('Image enregistrée');
+};
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && D) saveDraft(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+route();
+</script>
+</body>
+</html>

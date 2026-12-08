@@ -1,0 +1,17 @@
+{
+  "name": "Fresque – dessiner une photo à plusieurs",
+  "short_name": "Fresque",
+  "description": "Une photo déchirée en morceaux, chacun dessine le sien dans un style imposé, puis on recolle le tout.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1b1714",
+  "theme_color": "#1b1714",
+  "lang": "fr",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
