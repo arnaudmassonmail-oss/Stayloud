@@ -1,6 +1,6 @@
 // FRESQUE : ouvre l'application même sans réseau (réseau d'abord, copie locale sinon).
 // Les parties en ligne (/api/fresque) ne sont jamais mises en cache ici.
-const CACHE = 'fresque-v1';
+const CACHE = 'fresque-v2';
 const FILES = ['./', './index.html', './tear.js', './brushes.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => {})))).then(() => self.skipWaiting()));

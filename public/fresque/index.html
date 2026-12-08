@@ -251,10 +251,24 @@ function ask({ title, text = '', input = null, ok = 'OK', cancel = 'Annuler', da
 // ---------- Stockage local (IndexedDB) ----------
 const dbp = new Promise((res, rej) => { const r = indexedDB.open('fresque', 1); r.onupgradeneeded = () => { r.result.createObjectStore('games', { keyPath: 'id' }); r.result.createObjectStore('drafts'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 async function idb(store, mode, fn) { const db = await dbp; return new Promise((res, rej) => { const tx = db.transaction(store, mode), st = tx.objectStore(store); const r = fn(st); tx.oncomplete = () => res(r && 'result' in r ? r.result : undefined); tx.onerror = () => rej(tx.error); }); }
-const dbGet = (s, k) => idb(s, 'readonly', st => st.get(k));
-const dbPut = (s, v, k) => idb(s, 'readwrite', st => k === undefined ? st.put(v) : st.put(v, k));
+// Safari (iPhone) perd parfois les images (Blob) rangées dans IndexedDB : on les
+// range donc en octets bruts et on les reconstruit à la lecture.
+async function pack(v) {
+  if (v instanceof Blob) return { __blob: await v.arrayBuffer(), type: v.type };
+  if (Array.isArray(v)) return Promise.all(v.map(pack));
+  if (v && typeof v === 'object' && v.constructor === Object) { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = await pack(x); return o; }
+  return v;
+}
+function unpack(v) {
+  if (v && v.__blob instanceof ArrayBuffer) return new Blob([v.__blob], { type: v.type });
+  if (Array.isArray(v)) return v.map(unpack);
+  if (v && typeof v === 'object' && v.constructor === Object) { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = unpack(x); return o; }
+  return v;
+}
+const dbGet = async (s, k) => unpack(await idb(s, 'readonly', st => st.get(k)));
+const dbPut = async (s, v, k) => { const p = await pack(v); return idb(s, 'readwrite', st => k === undefined ? st.put(p) : st.put(p, k)); };
 const dbDel = (s, k) => idb(s, 'readwrite', st => st.delete(k));
-const dbAll = s => idb(s, 'readonly', st => st.getAll());
+const dbAll = async s => unpack(await idb(s, 'readonly', st => st.getAll()));
 
 // ---------- Réseau ----------
 async function api(path, body) {
@@ -266,7 +280,13 @@ async function api(path, body) {
 const blobToDataURL = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
 const canvasBlob = (c, type = 'image/jpeg', q = .9) => new Promise(res => c.toBlob(res, type, q));
 function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.decoding = 'async'; i.onload = () => res(i); i.onerror = () => rej(new Error('Image illisible')); i.src = src; }); }
-async function blobImg(b) { const u = URL.createObjectURL(b); try { return await loadImg(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); } }
+async function blobImg(b) {
+  if (!(b instanceof Blob) || !b.size) throw new Error('Image perdue par le téléphone');
+  const u = URL.createObjectURL(b);
+  try { return await loadImg(u); }
+  catch { return loadImg(await blobToDataURL(b)); } // autre chemin si Safari refuse le lien local
+  finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
+}
 
 const tears = new Map();
 function tearOf(g) { const k = `${g.seed}:${g.w}:${g.h}:${g.n}`; if (!tears.has(k)) { tears.set(k, makeTear(g)); if (tears.size > 6) tears.delete(tears.keys().next().value); } return tears.get(k); }
@@ -318,7 +338,7 @@ $('#file').onchange = async e => {
     const img = await blobImg(f), { w, h } = workSize(img.naturalWidth, img.naturalHeight, 12);
     const c = el('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
     C.photo = await canvasBlob(c, 'image/jpeg', .86); C.w = w; C.h = h; C.seed = (Math.random() * 2 ** 32) >>> 0;
-    if (C.photo.size > 3.8e6) C.photo = await canvasBlob(c, 'image/jpeg', .72);
+    if (C.photo.size > 3.8e6) C.photo = await canvasBlob(c, 'image/jpeg', .72); c.width = c.height = 0; // libère la mémoire (Safari limite le total des canvas)
     $('#prevImg').src = URL.createObjectURL(C.photo); $('#prev').hidden = false; $('#pick').hidden = true; $('#opts').hidden = false;
     drawPreview();
   } catch { toast('Impossible de lire cette photo.'); }
@@ -371,7 +391,7 @@ $('#createGo').onclick = async () => {
   } catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = '✂️ Déchirer la photo';
 };
-async function makeThumb(blob) { const i = await blobImg(blob), c = el('canvas'), k = 160 / Math.max(i.naturalWidth, i.naturalHeight); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return canvasBlob(c, 'image/jpeg', .7); }
+async function makeThumb(blob) { const i = await blobImg(blob), c = el('canvas'), k = 160 / Math.max(i.naturalWidth, i.naturalHeight); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); const b = await canvasBlob(c, 'image/jpeg', .7); c.width = c.height = 0; return b; }
 async function share(code, title) {
   const url = `${location.origin}/fresque/#${code}`, text = `Viens dessiner un morceau de « ${title} » ! Code : ${code}`;
   try { if (navigator.share) return await navigator.share({ title: 'Fresque', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
@@ -490,12 +510,21 @@ async function startDraw(i, name) {
   if (!style) return;
   show('draw'); $('#dTitle').textContent = `Morceau ${i + 1} · ${STYLES[style].name}`; $('#dSub').textContent = 'Préparation…';
   await sleep(30);
+  try { await prepareDraw(g, i, name, style, draft, draftKey); }
+  catch (e) {
+    console.error(e); D = null;
+    $('#dSub').textContent = 'Erreur : ' + (e?.message || e);
+    await ask({ title: 'Impossible d’ouvrir le dessin', text: `${e?.message || e}. Réessaie ; si ça recommence, envoie une capture de ce message.`, ok: 'Retour', cancel: null });
+    G.mode === 'local' ? openLobby(await dbGet('games', G.rec.id)) : openOnline(G.code);
+  }
+}
+async function prepareDraw(g, i, name, style, draft, draftKey) {
   const T = tearOf(g), m = T.mask(i);
-  const photo = g.mode === 'local' ? await blobImg(g.rec.photo) : await loadImg(`/api/fresque/${g.code}/photo`);
+  const photo = g.mode === 'local' ? await blobImg(g.rec.photo).catch(() => { throw new Error('La photo de cette fresque a été perdue par le téléphone, recrée la fresque'); }) : await loadImg(`/api/fresque/${g.code}/photo`).catch(() => { throw new Error('La photo ne se charge pas depuis le serveur'); });
   const ref = el('canvas'); ref.width = m.w; ref.height = m.h; ref.getContext('2d').drawImage(photo, m.x * photo.naturalWidth / g.w, m.y * photo.naturalHeight / g.h, m.w * photo.naturalWidth / g.w, m.h * photo.naturalHeight / g.h, 0, 0, m.w, m.h);
   const mask = el('canvas'); mask.width = m.w; mask.height = m.h; { const x = mask.getContext('2d'), im = x.createImageData(m.w, m.h); for (let k = 0; k < m.mask.length; k++) im.data[k * 4 + 3] = m.mask[k] * 255; x.putImageData(im, 0, 0); }
   const painter = new Painter(m.w, m.h, style), paper = paperCanvas(style, m.w, m.h);
-  if (draft?.blob && draft.style === style) painter.load(await blobImg(draft.blob));
+  if (draft?.blob && draft.style === style) { try { painter.load(await blobImg(draft.blob)); } catch { toast('Brouillon illisible, on repart d’une feuille blanche.'); } }
   else if (g.mode === 'local' && g.rec.pieces[i].image && g.rec.pieces[i].style === style) { /* dessin rendu sans brouillon : on repart du papier */ }
   const cv = $('#cv'); cv.width = m.w; cv.height = m.h;
   D = { g, i, m, name: name || myName(), style, painter, paper, ref, mask, cv, ctx: cv.getContext('2d'), trace: 0, draftKey, dirty: true, seen: -1, s: 1, tx: 0, ty: 0, penSeen: false, saveT: 0 };
