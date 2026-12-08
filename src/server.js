@@ -21,6 +21,7 @@ import {ONBOARD_STYLES,onboardingSuggestions,resolveForOnboarding,cleanProfile} 
 import {findSetlist,searchSetlists,setlistConfigured} from "./providers/setlistfm.js";
 import {bandVideos,videoFeed,youtubeConfigured,PrefetchSkipped} from "./providers/youtube.js";
 import {makeLimiter,waitText} from "./ratelimit.js";
+import {fresqueRouter} from "./fresque.js";
 import {runDailyCheck,lastDailyCheck,setMonitorSink} from "./monitor.js";
 import {setAlertSink,sourcesHealth} from "./health.js";
 import {recentAlbums,pickNew} from "./alerts.js";
@@ -33,6 +34,8 @@ const dir=path.dirname(fileURLToPath(import.meta.url));app.use(express.static(pa
 
 // Explicit root route: allows a normal browser reload/F5 on the production URL.
 app.get("/",(req,res)=>res.sendFile(path.join(dir,"../public/index.html")));
+// FRESQUE (application de dessin à plusieurs, /fresque/) : parties, photos et dessins.
+app.use(fresqueRouter());
 function parseCookies(req){const out={};for(const part of String(req.headers.cookie||'').split(';')){const i=part.indexOf('=');if(i>0)out[part.slice(0,i).trim()]=decodeURIComponent(part.slice(i+1).trim())}return out}
 function setSessionCookie(res,token){res.setHeader('Set-Cookie',`stayloud_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${process.env.NODE_ENV==='production'?'; Secure':''}`)}
 function clearSessionCookie(res){res.setHeader('Set-Cookie','stayloud_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0')}
