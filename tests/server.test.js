@@ -131,3 +131,23 @@ test("similar bands: login and a name needed",async()=>{
   assert.equal((await fetch(B+"/api/music/similar?name=Gojira")).status,401);
   const a=cookieOf(await post("/api/auth/login",{username:"arnaud",password:"secret123"}));
   assert.equal((await fetch(B+"/api/music/similar",{headers:{cookie:a}})).status,400)});
+test("private messages: only between friends, unread count, read on open, hide, report, block",async()=>{
+  const a=cookieOf(await post("/api/auth/login",{username:"arnaud",password:"secret123"}));const c=carl2;
+  const me=async ck=>(await (await fetch(B+"/api/auth/me",{headers:{cookie:ck}})).json()).user.id;
+  const aid=await me(a),cid=await me(c);
+  assert.equal((await post(`/api/messages/${cid}`,{body:"salut"},a)).status,403,"not friends yet");
+  await post("/api/friends",{username:"carl"},a);await post(`/api/friends/${aid}/accept`,{},c);
+  assert.equal((await post(`/api/messages/${cid}`,{body:"   "},a)).status,400,"empty");
+  const s=await post(`/api/messages/${cid}`,{body:"Tu viens au concert ? 🤘"},a);assert.equal(s.status,201);
+  assert.equal((await (await fetch(B+"/api/messages/unread",{headers:{cookie:c}})).json()).unread,1);
+  const list=await (await fetch(B+"/api/messages",{headers:{cookie:c}})).json();assert.equal(list.conversations[0].username,"arnaud");assert.equal(list.conversations[0].unread,1);
+  const conv=await (await fetch(B+`/api/messages/${aid}`,{headers:{cookie:c}})).json();assert.equal(conv.items[0].body,"Tu viens au concert ? 🤘");assert.equal(conv.items[0].mine,false);assert.equal(conv.canSend,true);
+  assert.equal((await (await fetch(B+"/api/messages/unread",{headers:{cookie:c}})).json()).unread,0,"read once opened");
+  assert.equal((await (await fetch(B+`/api/messages/${cid}`,{headers:{cookie:a}})).json()).items[0].read,true,"sender sees it was read");
+  assert.equal((await post(`/api/messages/report/${conv.items[0].id}`,{reason:"test"},c)).status,200);
+  assert.equal((await post(`/api/messages/report/${conv.items[0].id}`,{reason:"test"},a)).status,404,"only the recipient can report");
+  assert.equal((await fetch(B+`/api/messages/${aid}`,{method:"DELETE",headers:{cookie:c}})).status,204);
+  assert.equal((await (await fetch(B+"/api/messages",{headers:{cookie:c}})).json()).conversations.length,0,"hidden for carl");
+  assert.equal((await (await fetch(B+"/api/messages",{headers:{cookie:a}})).json()).conversations.length,1,"arnaud keeps it");
+  await post(`/api/blocks/${aid}`,{},c);
+  assert.equal((await post(`/api/messages/${cid}`,{body:"encore ?"},a)).status,403,"blocked")});
