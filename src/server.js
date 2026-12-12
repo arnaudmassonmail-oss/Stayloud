@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import express from "express";
 import compression from "compression";
 import cron from "node-cron";
-import {d1ApiCacheGet,d1ApiCachePut,d1GetCacheValue,d1SetCacheValue,d1ListUserConcerts,d1SetUserConcert,d1DeleteUserConcert,d1FindUserByUsername,d1ListFriendships,d1RequestFriend,d1AcceptFriend,d1RemoveFriend,d1FriendsConcerts,d1GetFriendsSeen,d1SetFriendsSeen,d1ShareBand,d1SharesFor,d1SharesHistory,d1HideShare,d1CalendarToken,d1UserByCalendarToken,d1AlertSeenKeys,d1MarkAlertsSeen,d1BlockUser,d1UnblockUser,d1ListBlocks,d1BlockedBetween,d1DeleteAccount,d1AddCommunityConcert,d1CountRecentCommunity,d1MyCommunityConcerts,d1AllCommunityConcerts,d1ApprovedCommunityConcerts,d1CountPendingCommunity,d1SetCommunityStatus,d1DeleteCommunityConcert,d1FirstUserId,d1AddSupportMessage,d1CountRecentSupport,d1MySupportMessages,d1MarkRepliesSeen,d1AllSupportMessages,d1SupportCounts,d1MarkSupportRead,d1ReplySupport,d1DeleteSupport,d1UserConcertStatus,d1AddConcertVideo,d1GetConcertVideo,d1SetConcertVideoStatus,d1ConcertVideos,d1CountConcertVideos,d1CountUserVideosSince,d1ReportConcertVideo,d1DeleteConcertVideoRow,d1ExpiredConcertVideos,d1UserVideoKeys} from "./d1.js";
+import {d1ApiCacheGet,d1ApiCachePut,d1GetCacheValue,d1SetCacheValue,d1ListUserConcerts,d1SetUserConcert,d1DeleteUserConcert,d1FindUserByUsername,d1ListFriendships,d1RequestFriend,d1AcceptFriend,d1RemoveFriend,d1FriendsConcerts,d1GetFriendsSeen,d1SetFriendsSeen,d1ShareBand,d1SharesFor,d1SharesHistory,d1HideShare,d1CalendarToken,d1UserByCalendarToken,d1AlertSeenKeys,d1MarkAlertsSeen,d1BlockUser,d1UnblockUser,d1ListBlocks,d1BlockedBetween,d1DeleteAccount,d1AddCommunityConcert,d1CountRecentCommunity,d1MyCommunityConcerts,d1AllCommunityConcerts,d1ApprovedCommunityConcerts,d1CountPendingCommunity,d1SetCommunityStatus,d1DeleteCommunityConcert,d1FirstUserId,d1AddSupportMessage,d1CountRecentSupport,d1MySupportMessages,d1MarkRepliesSeen,d1AllSupportMessages,d1SupportCounts,d1MarkSupportRead,d1ReplySupport,d1DeleteSupport,d1UserConcertStatus,d1AddConcertVideo,d1GetConcertVideo,d1SetConcertVideoStatus,d1ConcertVideos,d1CountConcertVideos,d1CountUserVideosSince,d1ReportConcertVideo,d1DeleteConcertVideoRow,d1ExpiredConcertVideos,d1UserVideoKeys,d1AreFriends,d1SendMessage,d1ConversationMessages,d1MarkConversationRead,d1Conversations,d1UnreadMessages,d1CountSentSince,d1HideConversation,d1GetMessage} from "./d1.js";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {getArtists,getArtist,upsertArtist,updateArtist,deleteArtist,newsList,eventList,runStatus,mergeArtistEvents,upsertLocalUserMirror,deleteLocalUser,localUsers,localArtistsForUser,bandKey,importArtistNews,importArtistEvents,keepArtistAddedAt} from "./db.js";
@@ -243,7 +243,7 @@ app.post('/api/auth/reset-password',async(req,res)=>{
  }catch(e){res.status(400).json({error:e.message})}
 });
 
-app.get("/api/health",(_,res)=>res.json({ok:true,version:"7.51.0",mode:"manual-city-source-selection",d1:d1ConfigStatus()}));
+app.get("/api/health",(_,res)=>res.json({ok:true,version:"7.54.0",mode:"manual-city-source-selection",d1:d1ConfigStatus()}));
 app.get("/api/artists",requireAuth,(req,res)=>res.json({artists:getArtists(req.user.id)}));
 app.get("/api/artists/:id/profile",requireAuth,async(req,res)=>{try{
  const a=ownedArtist(req,req.params.id);if(!a)return res.status(404).json({error:"introuvable"});
@@ -535,6 +535,29 @@ app.get("/api/agenda",requireAuth,async(req,res)=>{try{const rows=d1Enabled?awai
 app.put("/api/agenda",requireAuth,async(req,res)=>{try{const key=String(req.body?.key||"").trim().slice(0,200),status=String(req.body?.status||"");if(!key||!AGENDA_STATUS.has(status))return res.status(400).json({error:"Concert ou statut invalide"});const data=agendaData(req.body?.data);if(d1Enabled)await d1SetUserConcert(req.user.id,key,status,data);else{if(!localAgenda.has(req.user.id))localAgenda.set(req.user.id,new Map());localAgenda.get(req.user.id).set(key,{ckey:key,status,data,updated_at:new Date().toISOString()})}res.json({ok:true,key,status})}catch(e){res.status(502).json({error:e.message})}});
 app.delete("/api/agenda",requireAuth,async(req,res)=>{try{const key=String(req.query.key||req.body?.key||"").trim();if(!key)return res.status(400).json({error:"Concert manquant"});if(d1Enabled)await d1DeleteUserConcert(req.user.id,key);else localAgenda.get(req.user.id)?.delete(key);res.json({ok:true})}catch(e){res.status(502).json({error:e.message})}});
 // ---- Friends: see which concerts friends marked "J'y vais" / "Intéressé" ----
+// ---- Messages privés entre amis ----
+// Only between accepted friends, never with a blocked member. 1 000
+// characters per message, 120 messages per hour. Deleting a conversation
+// hides it for oneself only; deleting one's account erases one's messages.
+export function cleanMessage(t){return String(t??"").replace(/\r\n?/g,"\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,"").replace(/\n{4,}/g,"\n\n\n").trim().slice(0,1000)}
+const shapeMsg=(m,me)=>({id:Number(m.id),mine:Number(m.from_id)===Number(me),body:String(m.body||""),at:m.created_at,read:Boolean(m.read_at)});
+app.get("/api/messages",requireAuth,async(req,res)=>{try{const me=req.user.id;const rows=await d1Conversations(me);
+  res.json({unread:rows.reduce((n,r)=>n+Number(r.unread||0),0),conversations:rows.map(r=>({id:Number(r.other_id),username:r.username,unread:Number(r.unread)||0,last:{body:String(r.body||"").slice(0,140),mine:Number(r.from_id)===Number(me),at:r.created_at}}))})}catch(e){res.status(502).json({error:e.message})}});
+app.get("/api/messages/unread",requireAuth,async(req,res)=>{try{res.json({unread:await d1UnreadMessages(req.user.id)})}catch(e){res.status(502).json({error:e.message})}});
+app.get("/api/messages/:friendId",requireAuth,async(req,res)=>{try{const me=req.user.id,other=Number(req.params.friendId);if(!other||other===me)return res.status(400).json({error:"Ami introuvable"});
+  const [friends,blocked]=await Promise.all([d1AreFriends(me,other),d1BlockedBetween(me,other)]);
+  const items=await d1ConversationMessages(me,other,{before:Number(req.query.before)||0,limit:50});
+  if(!req.query.before)await d1MarkConversationRead(me,other);
+  res.json({canSend:friends&&!blocked,reason:blocked?"blocked":friends?"":"not_friends",items:items.map(m=>shapeMsg(m,me)),more:items.length===50})}catch(e){res.status(502).json({error:e.message})}});
+app.post("/api/messages/:friendId",requireAuth,async(req,res)=>{try{const me=req.user.id,other=Number(req.params.friendId);const body=cleanMessage(req.body?.body);
+  if(!body)return res.status(400).json({error:"Message vide"});
+  if(!other||other===me||!(await d1AreFriends(me,other)))return res.status(403).json({error:"Tu ne peux écrire qu’à tes amis"});
+  if(await d1BlockedBetween(me,other))return res.status(403).json({error:"Impossible d’envoyer un message à ce membre"});
+  if(await d1CountSentSince(me,new Date(Date.now()-3600e3).toISOString())>=120)return res.status(429).json({error:"Trop de messages en peu de temps : réessaie dans un moment"});
+  const id=await d1SendMessage(me,other,body);res.status(201).json({message:{id,mine:true,body,at:new Date().toISOString(),read:false}})}catch(e){res.status(502).json({error:e.message})}});
+app.delete("/api/messages/:friendId",requireAuth,async(req,res)=>{try{await d1HideConversation(req.user.id,Number(req.params.friendId));res.status(204).end()}catch(e){res.status(502).json({error:e.message})}});
+app.post("/api/messages/report/:messageId",requireAuth,async(req,res)=>{try{const m=await d1GetMessage(req.params.messageId);if(!m||Number(m.to_id)!==Number(req.user.id))return res.status(404).json({error:"Message introuvable"});
+  await adminMessage("Message privé signalé",`${req.user.username} signale un message reçu (n°${m.id}, envoyé le ${m.created_at}).\nMotif : ${String(req.body?.reason||"").slice(0,300)||"non précisé"}\nTexte : « ${String(m.body).slice(0,500)} »`).catch(()=>{});res.json({ok:true})}catch(e){res.status(502).json({error:e.message})}});
 app.get("/api/friends",requireAuth,async(req,res)=>{try{const me=req.user.id,out={friends:[],incoming:[],outgoing:[]};for(const r of await d1ListFriendships(me)){const u={id:Number(r.other_id),username:r.other_name};if(r.status==="accepted")out.friends.push(u);else if(Number(r.addressee_id)===me)out.incoming.push(u);else out.outgoing.push(u)}const by=(a,b)=>a.username.localeCompare(b.username,"fr",{sensitivity:"base"});out.friends.sort(by);out.incoming.sort(by);out.outgoing.sort(by);res.json(out)}catch(e){res.status(502).json({error:e.message})}});
 app.post("/api/friends",requireAuth,async(req,res)=>{try{const name=String(req.body?.username||"").trim();if(!name)return res.status(400).json({error:"Nom d’utilisateur manquant"});const other=await d1FindUserByUsername(name);if(!other)return res.status(404).json({error:`Aucun compte STAYPIT « ${name.slice(0,40)} »`});if(other.id===req.user.id)return res.status(400).json({error:"C’est ton propre compte 🙂"});if(await d1BlockedBetween(req.user.id,other.id))return res.status(403).json({error:"Impossible d’ajouter ce compte"});const status=await d1RequestFriend(req.user.id,other.id);res.json({ok:true,status,user:{id:other.id,username:other.username}})}catch(e){res.status(502).json({error:e.message})}});
 // Block / report (App Store & Google Play rules for content made by members).

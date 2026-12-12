@@ -150,6 +150,10 @@ export async function ensureD1Schema(){
       `CREATE TABLE IF NOT EXISTS calendar_tokens(user_id INTEGER PRIMARY KEY,token TEXT NOT NULL UNIQUE,created_at TEXT)`,
       // Shared answers of outside services (MusicBrainz, Deezer…), see apicache.js.
       `CREATE TABLE IF NOT EXISTS api_cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,at INTEGER NOT NULL)`,
+      // Private messages between friends.
+      `CREATE TABLE IF NOT EXISTS direct_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,from_id INTEGER NOT NULL,to_id INTEGER NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL,read_at TEXT,hidden_for TEXT DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages(from_id,to_id,id)`,
+      `CREATE INDEX IF NOT EXISTS idx_dm_to ON direct_messages(to_id,read_at)`,
       // Videos of a concert (≤ 30 s), stored in R2, deleted 1 month after the concert.
       `CREATE TABLE IF NOT EXISTS concert_videos(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,ckey TEXT NOT NULL,concert_date TEXT NOT NULL,title TEXT,r2_key TEXT NOT NULL,content_type TEXT,size INTEGER,duration REAL,status TEXT NOT NULL,reports INTEGER DEFAULT 0,created_at TEXT NOT NULL)`,
       `CREATE INDEX IF NOT EXISTS idx_concert_videos_ckey ON concert_videos(ckey)`,
@@ -580,6 +584,46 @@ export async function d1ExpiredConcertVideos(beforeDay,pendingBeforeIso){
   return (await query("SELECT id,r2_key FROM concert_videos WHERE concert_date<? OR (status='pending' AND created_at<?) LIMIT 500",[String(beforeDay),String(pendingBeforeIso)])).rows;
 }
 export async function d1UserVideoKeys(userId){await ensureD1Schema();return (await query("SELECT id,r2_key FROM concert_videos WHERE user_id=?",[Number(userId)])).rows}
+// ---- Messages privés entre amis ----
+export async function d1AreFriends(a,b){
+  await ensureD1Schema();
+  return Number((await query("SELECT COUNT(*) AS n FROM friendships WHERE status='accepted' AND ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?))",[Number(a),Number(b),Number(b),Number(a)])).rows[0]?.n||0)>0;
+}
+export async function d1SendMessage(fromId,toId,body){
+  await ensureD1Schema();
+  const r=await query("INSERT INTO direct_messages(from_id,to_id,body,created_at) VALUES(?,?,?,?)",[Number(fromId),Number(toId),String(body),now()]);
+  return Number(r.meta?.last_row_id||0);
+}
+// Messages of one conversation, oldest first; `before` pages backwards.
+export async function d1ConversationMessages(me,other,{before=0,limit=50}={}){
+  await ensureD1Schema();
+  const a=Number(me),b=Number(other),tag=`,${a},`;
+  const rows=(await query(`SELECT id,from_id,to_id,body,created_at,read_at FROM direct_messages WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND instr(','||COALESCE(hidden_for,'')||',',?)=0 ${before?"AND id<?":""} ORDER BY id DESC LIMIT ?`,[a,b,b,a,tag,...(before?[Number(before)]:[]),Math.min(100,Number(limit)||50)])).rows;
+  return rows.reverse();
+}
+export async function d1MarkConversationRead(me,other){
+  await ensureD1Schema();
+  await query("UPDATE direct_messages SET read_at=? WHERE to_id=? AND from_id=? AND read_at IS NULL",[now(),Number(me),Number(other)]);
+}
+// One line per conversation: last message, unread count.
+export async function d1Conversations(me){
+  await ensureD1Schema();
+  const a=Number(me),tag=`,${a},`;
+  return (await query(`SELECT m.other_id,u.username,m.last_id,d.body,d.from_id,d.created_at,(SELECT COUNT(*) FROM direct_messages x WHERE x.to_id=? AND x.from_id=m.other_id AND x.read_at IS NULL AND instr(','||COALESCE(x.hidden_for,'')||',',?)=0) AS unread
+    FROM (SELECT CASE WHEN from_id=? THEN to_id ELSE from_id END AS other_id,MAX(id) AS last_id FROM direct_messages WHERE (from_id=? OR to_id=?) AND instr(','||COALESCE(hidden_for,'')||',',?)=0 GROUP BY other_id) m
+    JOIN direct_messages d ON d.id=m.last_id JOIN users u ON u.id=m.other_id ORDER BY m.last_id DESC LIMIT 100`,[a,tag,a,a,a,tag])).rows;
+}
+export async function d1UnreadMessages(me){
+  await ensureD1Schema();
+  const a=Number(me);return Number((await query("SELECT COUNT(*) AS n FROM direct_messages WHERE to_id=? AND read_at IS NULL AND instr(','||COALESCE(hidden_for,'')||',',?)=0",[a,`,${a},`])).rows[0]?.n||0);
+}
+export async function d1CountSentSince(me,sinceIso){await ensureD1Schema();return Number((await query("SELECT COUNT(*) AS n FROM direct_messages WHERE from_id=? AND created_at>?",[Number(me),String(sinceIso)])).rows[0]?.n||0)}
+// "Supprimer la conversation": hidden for me only (the friend keeps it).
+export async function d1HideConversation(me,other){
+  await ensureD1Schema();const a=Number(me),b=Number(other);
+  await query("UPDATE direct_messages SET hidden_for=COALESCE(hidden_for,'')||? WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND instr(','||COALESCE(hidden_for,'')||',',?)=0",[`,${a}`,a,b,b,a,`,${a},`]);
+}
+export async function d1GetMessage(id){await ensureD1Schema();return (await query("SELECT * FROM direct_messages WHERE id=?",[Number(id)])).rows[0]||null}
 export async function d1ApiCacheGet(key){
   if(!d1ConfigStatus().configured)return null;
   await ensureD1Schema();
@@ -624,6 +668,7 @@ export async function d1DeleteAccount(userId){
     ["DELETE FROM share_hidden WHERE user_id=? OR share_id IN (SELECT id FROM band_shares WHERE from_id=? OR to_id=?)",[id,id,id]],
     ["DELETE FROM band_shares WHERE from_id=? OR to_id=?",[id,id]],
     ["DELETE FROM friendships WHERE requester_id=? OR addressee_id=?",[id,id]],
+    ["DELETE FROM direct_messages WHERE from_id=? OR to_id=?",[id,id]],
     ["DELETE FROM user_blocks WHERE user_id=? OR blocked_id=?",[id,id]],
     ["DELETE FROM user_concerts WHERE user_id=?",[id]],
     ["DELETE FROM user_seen WHERE user_id=?",[id]],

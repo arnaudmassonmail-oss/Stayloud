@@ -200,6 +200,22 @@
 .sl-sim-img{width:84px;height:84px;border-radius:50%;background:#1b2128 center/cover no-repeat;display:grid;place-items:center;font:800 28px Inter,Arial,sans-serif;color:#ff4b55;margin-bottom:4px}
 .sl-sim b{font-size:14px;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sl-sim small{color:#9aa4ae;font-size:11px}.sl-sim .sl-lb-follow{margin-top:4px;padding:6px 10px;font-size:12px}
 .sl-sim-hint{display:none}
+.sl-fr-chat{position:relative}.sl-fr-chat i{position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;border-radius:8px;background:#e50914;color:#fff;font:800 10px/16px Inter,Arial,sans-serif;font-style:normal;padding:0 3px}
+.sl-msg-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 6px;border:0;border-bottom:1px solid #1b2128;background:none;color:#e8ebee;text-align:left;cursor:pointer;font:inherit}
+.sl-msg-txt{flex:1;min-width:0;display:flex;flex-direction:column}.sl-msg-txt b{font-size:15px}.sl-msg-txt small{color:#9aa4ae;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-msg-row.unread .sl-msg-txt small{color:#fff;font-weight:600}.sl-msg-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.sl-msg-side small{color:#6f7a85;font-size:11px}
+.sl-msg-side i{min-width:18px;height:18px;border-radius:9px;background:#e50914;color:#fff;font:800 11px/18px Inter,Arial,sans-serif;font-style:normal;text-align:center;padding:0 4px}
+.sl-chat-sheet{display:flex;flex-direction:column;height:86vh}.sl-chat-sheet .sl-sheet-list{display:flex;flex-direction:column;flex:1;min-height:0;padding-bottom:0}
+.sl-chat-top .sl-fr-more{background:#0d1116;color:#e8ebee;border:1px solid #2c343d}
+.sl-chat-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.sl-chat-back{background:none;border:0;color:#ff4b55;font:700 14px Inter,Arial,sans-serif;cursor:pointer;padding:4px 0}
+.sl-chat{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px 2px 10px}
+.sl-bub{max-width:80%;padding:8px 12px;border-radius:16px;font-size:15px;line-height:1.35;word-wrap:break-word;overflow-wrap:anywhere}.sl-bub small{display:block;font-size:10px;opacity:.7;margin-top:3px}
+.sl-bub.me{align-self:flex-end;background:#d4141e;color:#fff;border-bottom-right-radius:4px}.sl-bub.me small{text-align:right}.sl-bub.them{align-self:flex-start;background:#1b2128;color:#e8ebee;border-bottom-left-radius:4px}
+.sl-chat-more{align-self:center;background:none;border:1px solid #2c343d;border-radius:999px;color:#9aa4ae;font:600 12px Inter,Arial,sans-serif;padding:6px 12px;cursor:pointer;margin-bottom:6px}
+.sl-chat-off{align-self:center;text-align:center;color:#9aa4ae;font-size:13px;padding:10px}
+.sl-chat-form{display:flex;gap:8px;align-items:flex-end;padding:8px 0 calc(8px + env(safe-area-inset-bottom));border-top:1px solid #1b2128;background:inherit}
+.sl-chat-form textarea{flex:1;resize:none;min-height:42px;max-height:120px;padding:10px 12px;border-radius:20px;border:1px solid #2c343d;background:#0b0e12;color:#fff;font:15px Inter,Arial,sans-serif}
+.sl-chat-form button{flex:none;width:42px;height:42px;border-radius:50%;border:0;background:#d4141e;color:#fff;font-size:17px;cursor:pointer}.sl-chat-form button:disabled{opacity:.5}
 .sl-sort{margin-left:10px;white-space:nowrap}.sl-linkbtn.on{color:#fff;font-weight:700;text-decoration:none;cursor:default}.sl-linkbtn{background:none;border:0;padding:0;color:#ff4b55;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 </style><style id="sl-albums-v2">
 /* Albums & extract player (v7.18.12) */
@@ -1593,7 +1609,7 @@ function renderFriendsSheet(){const box=$('friendsList');if(!box)return;const av
  const sec=(title,list,btns)=>list.length?`<div class="sl-fr-h">${title}</div>`+list.map(u=>`<div class="sl-fr-row">${av(u)}<span class="sl-fr-name">${esc(u.username)}</span>${btns(u)}</div>`).join(''):'';
  const more=u=>`<button type="button" class="sl-fr-more" onclick="friendMore(${u.id},'${esc(String(u.username).replace(/['\\]/g,''))}')" aria-label="Plus d’actions">⋯</button>`;
  box.innerHTML=sec('Demandes reçues',FR.incoming,u=>`<button type="button" class="ok" onclick="friendAction('accept',${u.id})">Accepter</button><button type="button" onclick="friendAction('remove',${u.id},'refuse')">Refuser</button>${more(u)}`)
-  +sec('Mes amis',FR.friends,u=>`<button type="button" onclick="friendAction('remove',${u.id},'remove')">Retirer</button>${more(u)}`)
+  +sec('Mes amis',FR.friends,u=>`<button type="button" class="sl-fr-chat" onclick="openChat(${u.id},'${esc(String(u.username).replace(/['\\]/g,''))}')" aria-label="Écrire à ${esc(u.username)}">💬${MSG.byId[u.id]?`<i>${MSG.byId[u.id]}</i>`:''}</button><button type="button" onclick="friendAction('remove',${u.id},'remove')">Retirer</button>${more(u)}`)
   +sec('En attente de réponse',FR.outgoing,u=>`<button type="button" onclick="friendAction('remove',${u.id},'cancel')">Annuler</button>`)
   +sec('Comptes bloqués',FR.blocked||[],u=>`<button type="button" onclick="unblockUser(${u.id})">Débloquer</button>`)
   ||'<div class="sl-pick-empty">Pas encore d’amis. Ajoute quelqu’un avec son nom d’utilisateur STAYPIT : il devra accepter, puis vous verrez chacun les concerts où l’autre va.</div>'}
@@ -1613,13 +1629,54 @@ let NEWS={incoming:[],concerts:[]};
 let NEWS_UNSEEN=0;
 function scheduleFriendsNews(){loadCommunityNews()}
 async function loadCommunityNews(){try{const d=await api('/api/friends/news');NEWS={incoming:d.incoming||[],concerts:d.concerts||[],shares:d.shares||[],since:d.since};NEWS_UNSEEN=NEWS.concerts.length+NEWS.shares.length;syncCommunityBadge();if($('community')?.classList.contains('active'))renderCommunity()}catch{}}
-function syncCommunityBadge(){const n=(FR.incoming?.length||NEWS.incoming?.length||0)+NEWS_UNSEEN;setNavBadge('community',n)}
+function syncCommunityBadge(){const n=(FR.incoming?.length||NEWS.incoming?.length||0)+NEWS_UNSEEN+(MSG.unread||0);setNavBadge('community',n)}
 function openCommunity(){renderCommunity();loadFriends();if(!NEWS.since)loadCommunityNews().then(markCommunitySeen);else markCommunitySeen()}
 function markCommunitySeen(){if(!NEWS_UNSEEN)return;NEWS_UNSEEN=0;syncCommunityBadge();api('/api/friends/news/seen',{method:'POST'}).catch(()=>{})}
 function friendsAgendaRows(){const today=new Date().toISOString().slice(0,10);return Object.values(FAG).filter(f=>String(f.data?.date||'').slice(0,10)>=today).sort((a,b)=>String(a.data.date).localeCompare(String(b.data.date)))}
+// ---- Messages privés entre amis (v7.54) ----
+let MSG={unread:0,byId:{},list:[]},msgTimer=null,chatTimer=null;
+async function loadMessageCounts(){try{const r=await api('/api/messages');MSG.list=r.conversations||[];MSG.unread=r.unread||0;MSG.byId={};for(const c of MSG.list)if(c.unread)MSG.byId[c.id]=c.unread;
+ syncCommunityBadge();if($('comTiles'))renderCommunity();if($('friendsList'))renderFriendsSheet();if($('msgList'))renderMessages()}catch{}}
+function scheduleMessageCounts(){clearInterval(msgTimer);loadMessageCounts();msgTimer=setInterval(()=>{if(!document.hidden&&authUser)loadMessageCounts()},45000)}
+function msgTime(iso){const d=new Date(iso);if(isNaN(d))return '';const t=new Date();const same=d.toDateString()===t.toDateString();const y=new Date(t.getTime()-864e5).toDateString()===d.toDateString();
+ const hm=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});return same?hm:y?'hier '+hm:d.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' '+hm}
+function renderMessages(){const box=$('msgList');if(!box)return;const av=n=>`<span class="sl-fr-av">${esc(String(n||'?').charAt(0).toUpperCase())}</span>`;
+ const withConv=new Set(MSG.list.map(c=>c.id));const others=(FR.friends||[]).filter(u=>!withConv.has(u.id));
+ box.innerHTML=(MSG.list.length?MSG.list.map(c=>`<button type="button" class="sl-msg-row${c.unread?' unread':''}" onclick="openChat(${c.id},'${esc(String(c.username).replace(/['\\]/g,''))}')">${av(c.username)}<span class="sl-msg-txt"><b>${esc(c.username)}</b><small>${c.last.mine?'Toi : ':''}${esc(c.last.body)}</small></span><span class="sl-msg-side"><small>${esc(msgTime(c.last.at))}</small>${c.unread?`<i>${c.unread}</i>`:''}</span></button>`).join(''):'<div class="sl-pick-empty">Pas encore de message.</div>')
+  +(others.length?`<div class="sl-fr-h">Écrire à un ami</div>`+others.map(u=>`<button type="button" class="sl-msg-row" onclick="openChat(${u.id},'${esc(String(u.username).replace(/['\\]/g,''))}')">${av(u.username)}<span class="sl-msg-txt"><b>${esc(u.username)}</b><small>Nouveau message</small></span><span class="sl-msg-side">💬</span></button>`).join(''):'')
+  +(!(FR.friends||[]).length?'<div class="sl-pick-empty">Ajoute des amis dans <b>Mes amis</b> pour pouvoir leur écrire.</div>':'')}
+async function openMessages(){if(!FR.friends?.length)await loadFriends();const {m}=slMiniSheet('msgSheet','Messages','<div id="msgList"><div class="sl-pick-empty">⏳ Chargement…</div></div><p class="sl-listen-note">🔒 Les messages sont privés entre toi et ton ami. Tu ne peux écrire qu’à tes amis.</p>');renderMessages();loadMessageCounts()}
+function openChat(id,name){try{$('msgSheet')?.remove()}catch{}try{closeFriendsSheet()}catch{}
+ const {m,close}=slMiniSheet('chatSheet',name,`<div class="sl-chat-top"><button type="button" class="sl-chat-back" id="chatBack">← Messages</button><button type="button" class="sl-fr-more" id="chatMore" aria-label="Plus d’actions">⋯</button></div><div class="sl-chat" id="chatBox"><div class="sl-pick-empty">⏳ Chargement…</div></div><form class="sl-chat-form" id="chatForm"><textarea id="chatInput" rows="1" maxlength="1000" placeholder="Écris ton message…" aria-label="Message"></textarea><button type="submit" id="chatSend" aria-label="Envoyer">➤</button></form>`);
+ m.querySelector('.sl-sheet').classList.add('sl-chat-sheet');
+ const box=m.querySelector('#chatBox'),input=m.querySelector('#chatInput'),form=m.querySelector('#chatForm');let items=[],last=0,canSend=true,more=false,busy=false;
+ const bubble=x=>`<div class="sl-bub ${x.mine?'me':'them'}" data-id="${x.id}"><div>${esc(x.body).replace(/\n/g,'<br>')}</div><small>${esc(msgTime(x.at))}${x.mine&&x.read?' · vu':''}</small></div>`;
+ const draw=(stick)=>{const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<60;
+  box.innerHTML=(more?'<button type="button" class="sl-chat-more" id="chatOlder">Messages plus anciens</button>':'')+(items.length?items.map(bubble).join(''):'<div class="sl-pick-empty">Dis bonjour à '+esc(name)+' 🤘</div>')+(!canSend?'<div class="sl-chat-off">Tu ne peux plus écrire à ce membre (vous n’êtes plus amis, ou l’un de vous a bloqué l’autre).</div>':'');
+  if(stick||atBottom)box.scrollTop=box.scrollHeight;
+  const older=box.querySelector('#chatOlder');if(older)older.onclick=async()=>{const r=await api(`/api/messages/${id}?before=${items[0]?.id||0}`);const h=box.scrollHeight;items=[...r.items,...items];more=r.more;draw(false);box.scrollTop=box.scrollHeight-h};
+  box.querySelectorAll('.sl-bub.them').forEach(b=>b.oncontextmenu=e=>{e.preventDefault();reportMsg(b.dataset.id)});
+  form.hidden=!canSend};
+ const load=async(first)=>{if(busy)return;busy=true;try{const r=await api('/api/messages/'+id);canSend=r.canSend;if(first)more=r.more;
+   const newLast=r.items.length?r.items[r.items.length-1].id:0;const changed=first||newLast!==last||r.items.some((x,i)=>x.read!==items[items.length-r.items.length+i]?.read);
+   if(first)items=r.items;else{const keep=items.filter(x=>x.id<(r.items[0]?.id||Infinity));items=[...keep,...r.items]}
+   last=newLast;if(changed)draw(first);if(first||changed)loadMessageCounts()}catch(e){if(first)box.innerHTML=`<div class="sl-pick-empty">${esc(e.message)}</div>`}finally{busy=false}};
+ const grow=()=>{input.style.height='auto';input.style.height=Math.min(120,input.scrollHeight)+'px'};input.oninput=grow;
+ input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Mobi|Android|iPhone/.test(navigator.userAgent)){e.preventDefault();form.requestSubmit()}};
+ form.onsubmit=async e=>{e.preventDefault();const body=input.value.trim();if(!body)return;const btn=m.querySelector('#chatSend');btn.disabled=true;
+  try{const r=await api('/api/messages/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body})});items.push(r.message);last=r.message.id;input.value='';grow();draw(true)}catch(x){slToast(x.message)}finally{btn.disabled=false;input.focus()}};
+ m.querySelector('#chatBack').onclick=()=>{close();openMessages()};
+ m.querySelector('#chatMore').onclick=()=>{const {m:mm,close:cc}=slMiniSheet('chatActs',name,`<button type="button" class="sl-pick" id="caDel"><span class="sl-pick-all">🗑</span><span class="sl-pick-txt"><strong>Supprimer la conversation</strong><small>Seulement pour toi</small></span></button><button type="button" class="sl-pick" id="caRep"><span class="sl-pick-all">⚑</span><span class="sl-pick-txt"><strong>Signaler un message</strong><small>Le dernier message reçu</small></span></button><button type="button" class="sl-pick" id="caBlock"><span class="sl-pick-all">⛔</span><span class="sl-pick-txt"><strong>Bloquer ${esc(name)}</strong><small>Il ne pourra plus t’écrire</small></span></button>`);
+  mm.querySelector('#caDel').onclick=async()=>{if(!confirm('Supprimer cette conversation de ton côté ?'))return;try{await api('/api/messages/'+id,{method:'DELETE'});cc();close();slToast('Conversation supprimée');loadMessageCounts()}catch(e){slToast(e.message)}};
+  mm.querySelector('#caRep').onclick=()=>{const t=[...items].reverse().find(x=>!x.mine);cc();if(!t)return slToast('Aucun message reçu à signaler');reportMsg(t.id)};
+  mm.querySelector('#caBlock').onclick=()=>{cc();close();try{friendMore(id,name)}catch{}}};
+ load(true);clearInterval(chatTimer);chatTimer=setInterval(()=>{if(!m.isConnected){clearInterval(chatTimer);return}if(!document.hidden)load(false)},5000);setTimeout(()=>input.focus(),250)}
+async function reportMsg(mid){const reason=prompt('Pourquoi signales-tu ce message ? (insulte, harcèlement, spam…)');if(reason===null)return;
+ try{await api('/api/messages/report/'+mid,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason})});slToast('Merci, le message a été signalé')}catch(e){slToast(e.message)}}
 function renderCommunity(){const t=$('comTiles');if(!t)return;const inc=FR.incoming?.length||0,nf=FR.friends?.length||0,ag=friendsAgendaRows().length,sh=(NEWS.shares||[]).length;
  const tile=(fn,ic,title,sub,badge)=>`<button type="button" class="sl-com-tile" onclick="${fn}"><span class="sl-com-ic">${ic}</span><b>${title}</b><small>${sub}</small>${badge?`<i>${badge}</i>`:''}</button>`;
  t.innerHTML=tile('openFriendsSheet()','👥','Mes amis',`${nf} ami${nf>1?'s':''}${inc?` · ${inc} demande${inc>1?'s':''}`:''}`,inc)
+  +tile('openMessages()','💬','Messages',MSG.unread?`${MSG.unread} non lu${MSG.unread>1?'s':''}`:'Écrire à tes amis',MSG.unread)
   +tile('openSharesHistory()','📩','Partages reçus','Groupes conseillés',sh)
   +tile('openFriendsAgenda()','📅','Agenda des amis',ag?`${ag} concert${ag>1?'s':''}`:'Leurs concerts')
   +tile("openHelpSheet('report')",'🎸','Concerts signalés','Signaler · mes envois');
@@ -2114,7 +2171,7 @@ async function load(){
   status('Connexion au serveur…');
   try{
     const a=await api('/api/artists');
-    A=Array.isArray(a?.artists)?a.artists:[];loadAgenda();loadReminderPref();await loadProfile();loadFriends();scheduleFriendsNews();loadHelpStatus();loadAlerts();setActusMode(uiPrefGet('actusMode','news'));
+    A=Array.isArray(a?.artists)?a.artists:[];loadAgenda();loadReminderPref();scheduleMessageCounts();await loadProfile();loadFriends();scheduleFriendsNews();loadHelpStatus();loadAlerts();setActusMode(uiPrefGet('actusMode','news'));
     N=[];E=[];
     render();
     if(!A.length){
