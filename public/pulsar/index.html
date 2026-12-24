@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Pulsar – tir spatial à un doigt</title>
-<meta name="description" content="Glissez le doigt pour piloter le vaisseau : il tire tout seul, ses tirs grossissent à chaque niveau, les vaisseaux ennemis arrivent de plus en plus nombreux.">
+<meta name="description" content="Glissez le doigt pour piloter le vaisseau : il tire tout seul, ses tirs grossissent à chaque niveau. Les ennemis arrivent en masse et tirent : esquivez pour garder votre énergie.">
 <meta name="theme-color" content="#07061a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -22,9 +22,13 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
 .hud{position:fixed;left:0;right:0;top:calc(10px + var(--st));display:flex;justify-content:space-between;align-items:flex-start;padding:0 14px;pointer-events:none}
 .score{font:900 34px/1 ui-rounded,system-ui,sans-serif;letter-spacing:.01em;text-shadow:0 0 14px rgba(76,242,255,.5)}
-.lvl{color:var(--muted);font-weight:700;font-size:14px;margin-top:3px}
 .right{text-align:right}
-.hearts{font-size:20px;letter-spacing:2px}
+.energy{position:fixed;left:50%;top:calc(62px + var(--st));transform:translateX(-50%);width:min(62vw,280px);pointer-events:none;text-align:center}
+.energy .bar{height:14px;border-radius:9px;background:rgba(255,255,255,.12);overflow:hidden;border:1px solid rgba(255,255,255,.25)}
+.energy i{display:block;height:100%;width:100%;border-radius:9px;transition:width .15s,background-color .3s}
+.energy small{display:block;margin-top:3px;font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--muted)}
+.energy.low .bar{animation:blink .5s steps(2) infinite}
+@keyframes blink{50%{border-color:#ff3b3b;box-shadow:0 0 12px #ff3b3b}}
 .icon{pointer-events:auto;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.1);display:grid;place-items:center;font-size:18px;margin:6px 0 0 auto}
 .banner{position:fixed;left:0;right:0;top:34%;text-align:center;pointer-events:none;opacity:0;transform:scale(.8);transition:opacity .25s,transform .25s}
 .banner.on{opacity:1;transform:scale(1)}
@@ -49,20 +53,22 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 <canvas id="cv"></canvas>
 
 <div class="hud" id="hud" hidden>
-  <div><div class="score" id="score">0</div><div class="lvl" id="lvl"></div></div>
-  <div class="right"><div class="hearts" id="hearts"></div><button class="icon" id="pauseBtn" aria-label="Pause">⏸</button></div>
+  <div><div class="score" id="score">0</div></div>
+  <div class="right"><button class="icon" id="pauseBtn" aria-label="Pause">⏸</button></div>
 </div>
+<div class="energy" id="energy" hidden><div class="bar"><i id="energyFill"></i></div><small id="energyTxt">NIVEAU 1 · ÉNERGIE 100</small></div>
 <div class="banner" id="banner"><b id="bannerT"></b><span id="bannerS"></span></div>
 <div class="hint" id="hint" hidden>👆 Glissez le doigt n'importe où pour piloter</div>
 
 <div class="over" id="menu">
   <h1>PULSAR</h1>
-  <p class="sub">Votre vaisseau tire tout seul. À vous de survivre à la vague.</p>
+  <p class="sub">Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.</p>
   <ul class="how">
     <li>👆 <b>Glissez</b> le doigt pour piloter</li>
     <li>💥 <b>Vos tirs</b> grossissent à chaque niveau</li>
-    <li>👾 <b>Les ennemis</b> arrivent de plus en plus nombreux</li>
-    <li>❤️ <b>3 vies</b>, et des cœurs à ramasser</li>
+    <li>👾 <b>Les ennemis</b> arrivent en masse et vous tirent dessus</li>
+    <li>🔋 <b>Esquivez</b> : chaque tir reçu vide votre énergie</li>
+    <li>⚡ <b>Ramassez</b> les recharges pour tenir plus longtemps</li>
   </ul>
   <div class="rec" id="menuBest"></div>
   <button class="btn" id="playBtn">▶ Décoller</button>
@@ -88,7 +94,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 </div>
 
 <script type="module">
-import { createGame, step, move, weapon, WORLD_W, SHIP_R, SHIP_SPEED, MAX_LIVES } from "./game.js";
+import { createGame, step, move, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -151,15 +157,18 @@ function start() {
   game = createGame((Math.random() * 2 ** 31) | 0, worldH);
   layout(); parts = []; pops = []; shake = 0; redFlash = 0;
   mode = "play";
-  $("menu").hidden = $("end").hidden = $("pause").hidden = true; $("hud").hidden = false;
+  $("menu").hidden = $("end").hidden = $("pause").hidden = true; $("hud").hidden = $("energy").hidden = false;
   $("hint").hidden = store.games > 2; $("hint").style.opacity = 1;
   updateHud(); last = performance.now();
   showBanner("NIVEAU 1", weapon(1).name);
 }
 function updateHud() {
   $("score").textContent = game.score.toLocaleString("fr-FR");
-  $("lvl").textContent = "Niveau " + game.level;
-  $("hearts").textContent = "❤️".repeat(Math.max(0, game.lives)) + "🖤".repeat(Math.max(0, MAX_LIVES - game.lives));
+  const e = Math.max(0, game.energy), k = e / MAX_ENERGY;
+  $("energyFill").style.width = (k * 100) + "%";
+  $("energyFill").style.backgroundColor = k > 0.6 ? "#5dff8f" : k > 0.3 ? "#ffd23f" : "#ff3b3b";
+  $("energyTxt").textContent = "NIVEAU " + game.level + " · ÉNERGIE " + Math.ceil(e);
+  $("energy").classList.toggle("low", k <= 0.3 && game.alive);
 }
 function showBanner(t, s) { $("bannerT").textContent = t; $("bannerS").textContent = s || ""; $("banner").classList.add("on"); bannerTimer = 1.8; }
 function gameOver() {
@@ -168,7 +177,7 @@ function gameOver() {
   store.games = store.games + 1; if (rec) store.best = s;
   setTimeout(() => {
     if (mode !== "dead") return;
-    $("hud").hidden = true; $("end").hidden = false; $("banner").classList.remove("on");
+    $("hud").hidden = $("energy").hidden = true; $("end").hidden = false; $("banner").classList.remove("on");
     $("endScore").textContent = s.toLocaleString("fr-FR");
     $("endRec").textContent = rec && s > 0 ? "★ Nouveau record ★" : "";
     const m = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
@@ -179,7 +188,7 @@ function gameOver() {
 }
 function pause() { if (mode !== "play") return; mode = "pause"; $("pause").hidden = false; }
 function resume() { if (mode !== "pause") return; $("pause").hidden = true; mode = "play"; last = performance.now(); }
-function home() { mode = "menu"; game = null; layout(); $("pause").hidden = $("end").hidden = $("hud").hidden = true; $("banner").classList.remove("on"); showMenu(); }
+function home() { mode = "menu"; game = null; layout(); $("pause").hidden = $("end").hidden = $("hud").hidden = $("energy").hidden = true; $("banner").classList.remove("on"); showMenu(); }
 function showMenu() {
   $("menu").hidden = false;
   $("menuBest").textContent = store.best ? "Record : " + store.best.toLocaleString("fr-FR") : "";
@@ -234,21 +243,23 @@ function handle(events) {
     } else if (e.type === "hit") { if (Math.random() < 0.4) parts.push({ x: X(e.x), y: Y(e.y), vx: 0, vy: -20, life: 0.12, max: 0.12, color: "#fff", r: 3 }); }
     else if (e.type === "enemy-shot") shotSound = true;
     else if (e.type === "hurt") {
-      shake = 1; redFlash = 0.5; noise(0.4, 0.3, 500); beep(220, 0.3, "sawtooth", 0.08, -150);
+      shake = 0.6; redFlash = 0.35; noise(0.4, 0.3, 500); beep(220, 0.3, "sawtooth", 0.08, -150);
       burst(X(game.x), Y(game.y), ["#4cf2ff", "#ffffff"], 24, 200, 0.6);
-      if (navigator.vibrate) navigator.vibrate(e.lives > 0 ? 80 : [100, 50, 200]);
+      if (navigator.vibrate) navigator.vibrate(e.energy > 0 ? 60 : [100, 50, 200]);
+      pops.push({ x: X(game.x), y: Y(game.y) - 30, t: 0, txt: "-" + e.amount });
+      if (e.energy > 0 && e.energy <= 30) beep(880, 0.12, "square", 0.05, 0, 0.12);
       updateHud();
     } else if (e.type === "dead") {
       burst(X(e.x), Y(e.y), ["#4cf2ff", "#ffffff", "#ff4fa3", "#ffd23f"], 70, 320, 1.2, 3.5);
       gameOver();
-    } else if (e.type === "heart") { burst(X(e.x), Y(e.y), ["#ff4f6d", "#fff"], 16, 140, 0.5); beep(660, 0.1, "sine", 0.1); beep(990, 0.14, "sine", 0.1, 0, 0.08); updateHud(); }
+    } else if (e.type === "energy") { burst(X(e.x), Y(e.y), ["#5dff8f", "#fff"], 16, 140, 0.5); pops.push({ x: X(e.x), y: Y(e.y) - 10, t: 0, txt: "+30", c: "#5dff8f" }); beep(660, 0.1, "sine", 0.1); beep(990, 0.14, "sine", 0.1, 0, 0.08); updateHud(); }
     else if (e.type === "level") {
       showBanner("NIVEAU " + e.level, e.newWeapon ? e.weapon + " !" : "Tirs plus gros !");
       [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.12, "triangle", 0.09, 0, i * 0.08));
       updateHud();
     }
   }
-  if (shotSound) beep(500, 0.12, "square", 0.025, -250);
+  if (shotSound && Math.random() < 0.5) beep(500, 0.1, "square", 0.02, -250);
 }
 
 // ---------- Dessin ----------
@@ -310,10 +321,13 @@ function drawEnemy(e, t) {
 }
 function bulletColor(level) { return level >= 9 ? "#ff4fa3" : level >= 5 ? "#ffd23f" : "#4cf2ff"; }
 function drawGame(t) {
-  for (const it of game.items) {                                   // cœurs à ramasser
-    const x = X(it.x), y = Y(it.y), s = S * 2.2 * (1 + 0.12 * Math.sin(t * 8));
-    ctx.save(); ctx.translate(x, y); ctx.shadowColor = "#ff4f6d"; ctx.shadowBlur = 16; ctx.fillStyle = "#ff4f6d";
-    ctx.beginPath(); ctx.moveTo(0, s * 0.9); ctx.bezierCurveTo(-s * 1.4, -s * 0.1, -s * 0.6, -s * 1.1, 0, -s * 0.35); ctx.bezierCurveTo(s * 0.6, -s * 1.1, s * 1.4, -s * 0.1, 0, s * 0.9); ctx.fill(); ctx.restore();
+  for (const it of game.items) {                                   // recharges d'énergie à ramasser
+    const x = X(it.x), y = Y(it.y), u = S * 1.4 * (1 + 0.1 * Math.sin(t * 8));
+    ctx.save(); ctx.translate(x, y); ctx.shadowColor = "#5dff8f"; ctx.shadowBlur = 16;
+    ctx.fillStyle = "#1d6b3a"; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-1.6 * u, -2.2 * u, 3.2 * u, 4.4 * u, u * 0.6) : ctx.rect(-1.6 * u, -2.2 * u, 3.2 * u, 4.4 * u); ctx.fill();
+    ctx.fillStyle = "#5dff8f"; ctx.fillRect(-0.6 * u, -2.7 * u, 1.2 * u, 0.6 * u); ctx.shadowBlur = 0;
+    ctx.fillStyle = "#eaffef"; ctx.beginPath(); ctx.moveTo(0.3 * u, -1.5 * u); ctx.lineTo(-0.8 * u, 0.2 * u); ctx.lineTo(-0.05 * u, 0.2 * u); ctx.lineTo(-0.3 * u, 1.5 * u); ctx.lineTo(0.8 * u, -0.2 * u); ctx.lineTo(0.05 * u, -0.2 * u); ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
   for (const e of game.enemies) drawEnemy(e, t);
   const bc = bulletColor(game.level);
@@ -329,7 +343,12 @@ function drawGame(t) {
     ctx.fillStyle = "#ffd0d0"; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S * 0.5, 0, 7); ctx.fill();
   }
   ctx.shadowBlur = 0;
-  if (game.alive) drawShip(X(game.x), Y(game.y), t, game.inv > 0);
+  if (game.alive) {
+    drawShip(X(game.x), Y(game.y), t, game.inv > 0);
+    // le point lumineux : seule cette zone compte pour les tirs ennemis
+    ctx.fillStyle = "#ffffff"; ctx.shadowColor = "#ff4fa3"; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(X(game.x), Y(game.y), Math.max(2.5, HIT_R * S * 0.8), 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+  }
 }
 function drawEffects(dt) {
   parts = parts.filter(p => (p.life -= dt) > 0);
@@ -338,8 +357,12 @@ function drawEffects(dt) {
     ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  pops = pops.filter(p => (p.t += dt) < 0.25);
-  for (const p of pops) { ctx.strokeStyle = `rgba(255,255,255,${1 - p.t / 0.25})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 6 + p.t * 120, 0, 7); ctx.stroke(); }
+  pops = pops.filter(p => (p.t += dt) < (p.txt ? 0.7 : 0.25));
+  ctx.textAlign = "center"; ctx.font = "900 18px system-ui,sans-serif";
+  for (const p of pops) {
+    if (p.txt) { ctx.globalAlpha = 1 - p.t / 0.7; ctx.fillStyle = p.c || "#ff5a6e"; ctx.fillText(p.txt, p.x, p.y - p.t * 40); ctx.globalAlpha = 1; continue; }
+    ctx.strokeStyle = `rgba(255,255,255,${1 - p.t / 0.25})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 6 + p.t * 120, 0, 7); ctx.stroke();
+  }
 }
 
 function frame(now) {
