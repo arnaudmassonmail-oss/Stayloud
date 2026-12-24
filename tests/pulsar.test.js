@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, LEVEL_TIME, MAX_ENERGY, DAMAGE, ENERGY_PICKUP, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -31,11 +31,50 @@ test("pulsar: enemies get more numerous, tougher and more varied", () => {
   assert.equal(kinds(6).size, Object.keys(TYPES).length);
 });
 
-test("pulsar: the level goes up every 20 seconds", () => {
+test("pulsar: after the 20-second wave comes a big monster, and time alone never changes the level", () => {
   const g = createGame(1); g.energy = 1e9;
-  const levels = [];
-  for (let i = 0; i < 60 * LEVEL_TIME * 2.5; i++) for (const e of step(g, DT)) if (e.type === "level") levels.push(e.level);
-  assert.deepEqual(levels, [2, 3]);
+  const seen = [];
+  for (let i = 0; i < 60 * LEVEL_TIME + 5; i++) seen.push(...step(g, DT).map(e => e.type));
+  assert.ok(seen.includes("boss")); assert.ok(g.boss); assert.equal(g.phase, "boss");
+  g.boss.hp = g.boss.max = 1e12;                      // indestructible pour ce test
+  const before = g.enemies.length + 1;
+  for (let i = 0; i < 60 * 60; i++) step(g, DT);
+  assert.equal(g.level, 1, "still level 1 while the monster is alive");
+  assert.ok(g.enemies.length < before, "no new small enemies during the monster fight");
+});
+
+test("pulsar: beating the monster gives all the energy back and starts the next level", () => {
+  const g = createGame(2); g.energy = 1e9;
+  for (let i = 0; i < 60 * LEVEL_TIME + 5; i++) step(g, DT);
+  for (let i = 0; i < 60 * 3; i++) step(g, DT);       // il entre et commence à tirer
+  g.energy = 20; g.inv = 99; g.boss.hp = 0.1;
+  g.bullets.push({ x: g.boss.x, y: g.boss.y, vx: 0, vy: 0, r: 2, dmg: 1 });
+  const ev = step(g, DT).map(e => e.type);
+  assert.ok(ev.includes("boss-down") && ev.includes("level"));
+  assert.equal(g.energy, MAX_ENERGY); assert.equal(g.level, 2); assert.equal(g.boss, null);
+  assert.equal(g.shots.length, 0, "the monster's shots vanish with it");
+  assert.equal(g.bossesBeaten, 1); assert.ok(g.score >= 500);
+  for (let i = 0; i < 60 * REST_TIME + 2; i++) step(g, DT);
+  assert.equal(g.phase, "wave");
+});
+
+test("pulsar: the monster gets tougher and nastier, and it shoots", () => {
+  for (let L = 2; L <= 12; L++) assert.ok(bossHp(L) > bossHp(L - 1));
+  assert.ok(bossPatterns(3).length > bossPatterns(1).length);
+  const g = createGame(3); g.energy = 1e9; g.spawnAcc = -1e9;
+  for (let i = 0; i < 60 * LEVEL_TIME + 5; i++) step(g, DT);
+  g.boss.hp = g.boss.max = 1e12;
+  let shots = 0;
+  for (let i = 0; i < 60 * 15; i++) shots += step(g, DT).filter(e => e.type === "enemy-shot").length;
+  assert.ok(shots >= 6, `the monster attacked ${shots} times in 15 s`);
+  assert.ok(g.boss.x > 15 && g.boss.x < WORLD_W - 15 && g.boss.y > 20, "it stays on screen");
+});
+
+test("pulsar: energy never comes back during a wave", () => {
+  const g = createGame(13); g.energy = 60;
+  let prev = g.energy;
+  for (let i = 0; i < 60 * (LEVEL_TIME - 1) && g.alive; i++) { step(g, DT); assert.ok(g.energy <= prev); prev = g.energy; }
+  assert.equal(g.items, undefined, "nothing to pick up");
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {
@@ -102,14 +141,6 @@ test("pulsar: every kind of enemy shoots, each in its own way", () => {
   assert.ok(shots > 40, `enemies fired ${shots} times in 30 s`);
 });
 
-test("pulsar: energy cells give energy back, without going over the maximum", () => {
-  const g = createGame(12); g.spawnAcc = -1e9; g.energy = 50;
-  g.items.push({ id: 1, type: "energy", x: g.x, y: g.y });
-  step(g, DT); assert.equal(g.energy, 50 + ENERGY_PICKUP);
-  g.items.push({ id: 2, type: "energy", x: g.x, y: g.y }, { id: 3, type: "energy", x: g.x, y: g.y });
-  step(g, DT); assert.equal(g.energy, MAX_ENERGY);
-});
-
 // Un pilote automatique : il évite ce qui arrive sur lui et se place sous le méchant le plus proche.
 function bot(g) {
   let best = g.x, bestScore = -1e9;
@@ -124,26 +155,26 @@ function bot(g) {
       const tHit = Math.max(0, dy) / Math.max(1, sh.vy), xAt = sh.x + sh.vx * tHit;
       if (Math.abs(xAt - x) < 8) s -= 120 / (1 + Math.max(0, dy) * 0.1);
     }
-    const target = g.enemies.filter(e => e.y < g.y - 30).sort((a, b) => b.y - a.y)[0];
+    const target = g.boss || g.enemies.filter(e => e.y < g.y - 30).sort((a, b) => b.y - a.y)[0];
     if (target) s -= Math.abs(target.x - x) * 0.15;
     if (s > bestScore) { bestScore = s; best = x; }
   }
   move(g, best - g.tx, 0);
 }
 
-test("pulsar: a simple robot pilot usually survives for minutes and kills a lot", () => {
-  // Le jeu est difficile : on demande que le robot tienne 2 minutes dans au moins 4 parties sur 5.
-  let survived = 0;
+test("pulsar: a simple robot pilot beats several monsters", () => {
+  // Le jeu est difficile : le robot, qui esquive bien, doit battre au moins 2 monstres à chaque partie,
+  // et au moins 3 dans 4 parties sur 5.
+  let three = 0;
   for (const seed of [3, 17, 123, 4567, 98765]) {
     const g = createGame(seed, 170);
-    for (let i = 0; i < 60 * 120 && g.alive; i++) { bot(g); step(g, DT); }
-    if (g.alive) {
-      survived++;
-      assert.ok(g.level >= 6 && g.kills > 300, `seed ${seed}: level ${g.level}, kills ${g.kills}`);
-      assert.ok(g.enemies.length < 120 && g.bullets.length < 250 && g.shots.length < 400, "old objects are removed");
-    }
+    for (let i = 0; i < 60 * 300 && g.alive; i++) { bot(g); step(g, DT); }
+    assert.ok(g.bossesBeaten >= 2, `seed ${seed}: beat ${g.bossesBeaten} monsters`);
+    if (g.bossesBeaten >= 3) three++;
+    assert.ok(g.kills > 150, `seed ${seed}: ${g.kills} kills`);
+    assert.ok(g.enemies.length < 120 && g.bullets.length < 250 && g.shots.length < 400, "old objects are removed");
   }
-  assert.ok(survived >= 4, `the robot survived 2 minutes in ${survived} races of 5`);
+  assert.ok(three >= 4, `the robot beat 3 monsters in ${three} games of 5`);
 });
 
 test("pulsar: without moving, the ship does not last forever", () => {

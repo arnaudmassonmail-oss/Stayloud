@@ -2,18 +2,20 @@
 // Le monde fait 100 unités de large et `h` de haut (selon l'écran), y vers le bas.
 // Le vaisseau tire tout seul ; on le déplace en glissant le doigt. Les ennemis tirent aussi :
 // chaque tir reçu ou chaque collision fait baisser la barre d'énergie, la partie s'arrête à 0.
-// Toutes les 20 secondes on monte d'un niveau : nos tirs grossissent et se multiplient,
-// les ennemis arrivent plus nombreux et tirent plus souvent.
+// On ne peut pas reprendre d'énergie pendant une vague.
+// Un niveau = une vague de 20 secondes, puis un gros monstre. Le battre rend toute l'énergie
+// et fait passer au niveau suivant : nos tirs grossissent et se multiplient, les ennemis
+// arrivent plus nombreux et tirent plus souvent.
 
 export const WORLD_W = 100;
 export const SHIP_R = 3.2, SHIP_SPEED = 135;
 export const HIT_R = 1.5;                 // zone d'impact du vaisseau pour les tirs ennemis (le point lumineux)
 export const FIRE_RATE = 7;               // tirs par seconde
-export const LEVEL_TIME = 20;             // secondes par niveau
+export const LEVEL_TIME = 20;             // durée de la vague avant le gros monstre (s)
+export const REST_TIME = 2.5;             // répit après la victoire sur le monstre (s)
 export const MAX_ENERGY = 100;
-export const DAMAGE = { shot: 10, ram: 20, ramTank: 35 };
+export const DAMAGE = { shot: 10, ram: 20, ramTank: 35, ramBoss: 35 };
 export const INVINCIBLE = 0.45;           // après un coup, pour ne pas tout perdre d'un seul paquet de tirs
-export const ENERGY_PICKUP = 30;
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -53,12 +55,83 @@ export const TYPES = {
   tank:    { r: 8.5, hp: 11,  pts: 70, from: 4, cd: 2.4, pattern: "ring" },
 };
 
+// ---------- Le gros monstre de fin de niveau ----------
+export const BOSS_Y = 46;                 // hauteur où le monstre s'installe
+export const BOSS_NAMES = ["La Ruche", "Le Crabe-roi", "L'Œil", "La Citadelle"];
+// Dégâts par seconde de notre arme si tous les tirs touchent.
+export const weaponDps = level => { const w = weapon(level); return w.streams * w.dmg * FIRE_RATE; };
+// Vie du monstre : environ 12 secondes de tir parfait (dans les faits 18 à 25 s, on ne touche pas toujours).
+export const bossHp = level => Math.round(weaponDps(level) * 12 * (1 + 0.04 * (level - 1)));
+// Ses attaques, débloquées au fil des niveaux.
+export function bossPatterns(level) {
+  const p = ["aim", "rain"];
+  if (level >= 2) p.push("ring");
+  if (level >= 3) p.push("spiral");
+  return p;
+}
+
 export function createGame(seed = Date.now(), h = 160) {
   return {
     seed, rand: rng(seed), h, t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
-    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true,
-    bullets: [], enemies: [], shots: [], items: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
+    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0,
+    phase: "wave", phaseT: 0, boss: null,
+    bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
+}
+
+function startBoss(g) {
+  const L = g.level, hp = bossHp(L);
+  g.phase = "boss"; g.phaseT = 0;
+  g.boss = { variant: (L - 1) % BOSS_NAMES.length, name: BOSS_NAMES[(L - 1) % BOSS_NAMES.length], x: WORLD_W / 2, y: -20, r: 13, hp, max: hp,
+    age: 0, swing: 0, cool: 2.2, next: 0, spiral: 0, spiralAcc: 0, spiralAng: 0, flash: 0 };
+  g.events.push({ type: "boss", level: L, name: g.boss.name });
+}
+
+function bossShot(g, x, y, angle, speed, r = 2) { g.shots.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r }); }
+
+function updateBoss(g, dt) {
+  const b = g.boss, L = g.level;
+  b.age += dt; b.flash = Math.max(0, b.flash - dt);
+  // Entrée par le haut, puis balancement de gauche à droite.
+  // Il s'installe sous les barres d'énergie et de vie affichées en haut de l'écran.
+  if (b.y < BOSS_Y) b.y = Math.min(BOSS_Y, b.y + 26 * dt);
+  else b.x = WORLD_W / 2 + 30 * Math.sin(b.swing += dt * (0.55 + 0.04 * L));
+  if (b.y < BOSS_Y - 8) return;                             // ne tire pas avant d'être arrivé
+  const angry = b.hp < b.max / 2, late = Math.max(0, b.age - 35) / 25;
+  const pace = (1 + 0.07 * (L - 1)) * (angry ? 1.35 : 1) * (1 + Math.min(1.5, late));
+  const v = shotSpeed(L), aim = Math.atan2(g.y - b.y, g.x - b.x);
+  // Spirale en cours : un tir toutes les 0,07 s qui tourne.
+  if (b.spiral > 0) {
+    b.spiral -= dt; b.spiralAcc += dt;
+    while (b.spiralAcc >= 0.07) { b.spiralAcc -= 0.07; b.spiralAng += 0.55; for (const k of [0, Math.PI]) bossShot(g, b.x, b.y, b.spiralAng + k, v * 0.6, 1.9); }
+  }
+  b.cool -= dt * pace;
+  if (b.cool > 0) return;
+  const pats = bossPatterns(L), p = pats[b.next++ % pats.length];
+  b.cool = 1.7;
+  if (p === "aim") {                                        // rafale visée en éventail
+    const n = L >= 4 ? 7 : 5;
+    for (let i = 0; i < n; i++) bossShot(g, b.x, b.y + 8, aim + (i - (n - 1) / 2) * 0.13, v * 1.05);
+  } else if (p === "rain") {                                // pluie sur toute sa largeur
+    for (let i = 0; i < 7; i++) bossShot(g, b.x - 15 + i * 5, b.y + 6, Math.PI / 2 + (g.rand() - 0.5) * 0.25, v * (0.7 + 0.3 * g.rand()), 1.8);
+  } else if (p === "ring") {                                // couronne
+    const n = 14 + Math.min(10, L), off = g.rand() * Math.PI;
+    for (let i = 0; i < n; i++) bossShot(g, b.x, b.y, off + i / n * Math.PI * 2, v * 0.65, 2.1);
+  } else if (p === "spiral") { b.spiral = 1.4; b.cool = 2.2; }
+  g.events.push({ type: "enemy-shot", kind: "boss" });
+}
+
+function bossDown(g) {
+  const b = g.boss, L = g.level;
+  g.score += 500 * L; g.kills++; g.bossesBeaten++;
+  g.events.push({ type: "boss-down", x: b.x, y: b.y, name: b.name });
+  g.boss = null; g.phase = "rest"; g.phaseT = 0;
+  g.shots = [];                                             // ses tirs disparaissent avec lui
+  g.energy = MAX_ENERGY;                                    // toute l'énergie rendue pour le niveau suivant
+  const before = weapon(L).name;
+  g.level = L + 1;
+  const w = weapon(g.level);
+  g.events.push({ type: "level", level: g.level, weapon: w.name, newWeapon: w.name !== before, refilled: true });
 }
 
 // Glissé du doigt : déplace la cible du vaisseau (le vaisseau la rejoint vite, sans se téléporter).
@@ -130,14 +203,10 @@ export function step(g, dt) {
   if (!(dt > 0)) return [];
   g.t += dt; g.inv = Math.max(0, g.inv - dt);
 
-  // Niveau suivant toutes les LEVEL_TIME secondes.
-  const lvl = 1 + Math.floor(g.t / LEVEL_TIME);
-  if (lvl > g.level) {
-    const before = weapon(g.level).name;
-    g.level = lvl;
-    const w = weapon(lvl);
-    g.events.push({ type: "level", level: lvl, weapon: w.name, newWeapon: w.name !== before });
-  }
+  // Vague, puis gros monstre, puis court répit.
+  g.phaseT += dt;
+  if (g.phase === "wave" && g.phaseT >= LEVEL_TIME) startBoss(g);
+  else if (g.phase === "rest" && g.phaseT >= REST_TIME) { g.phase = "wave"; g.phaseT = 0; }
 
   // Déplacement du vaisseau vers la cible.
   const dx = g.tx - g.x, dy = g.ty - g.y, d = Math.hypot(dx, dy), m = SHIP_SPEED * dt;
@@ -147,13 +216,15 @@ export function step(g, dt) {
   g.fireAcc += dt * FIRE_RATE;
   while (g.fireAcc >= 1) { g.fireAcc--; fire(g); }
 
-  // Apparition des ennemis.
-  g.spawnAcc += dt * spawnRate(g.level);
-  while (g.spawnAcc >= 1) { g.spawnAcc--; spawn(g); }
+  // Apparition des ennemis : seulement pendant la vague.
+  if (g.phase === "wave") {
+    g.spawnAcc += dt * spawnRate(g.level);
+    while (g.spawnAcc >= 1) { g.spawnAcc--; spawn(g); }
+  }
+  if (g.boss) updateBoss(g, dt);
 
   for (const b of g.bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
   for (const s of g.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
-  for (const it of g.items) it.y += 22 * dt;
 
   const boost = fireBoost(g.level);
   for (const e of g.enemies) {
@@ -180,9 +251,12 @@ export function step(g, dt) {
       if (e.hp <= 0) {
         e.dead = true; g.kills++; g.score += TYPES[e.type].pts * g.level;
         g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r });
-        if (g.energy < MAX_ENERGY && g.rand() < (e.type === "tank" ? 0.6 : 0.045)) g.items.push({ id: ++g.id, type: "energy", x: e.x, y: e.y });
       } else g.events.push({ type: "hit", x: b.x, y: b.y });
       break;
+    }
+    if (!b.dead && g.boss && near(b, g.boss, b.r + g.boss.r)) {
+      b.dead = true; g.boss.hp -= b.dmg; g.boss.flash = 0.05;
+      if (g.boss.hp <= 0) bossDown(g); else g.events.push({ type: "hit", x: b.x, y: b.y });
     }
   }
   // Collisions avec les ennemis : l'ennemi explose (sauf la forteresse), on perd de l'énergie.
@@ -191,20 +265,16 @@ export function step(g, dt) {
     if (hurt(g, tank ? DAMAGE.ramTank : DAMAGE.ram, e.x, e.y) && !tank) { e.dead = true; g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r, rammed: true }); }
     if (!g.alive) break;
   }
+  if (g.alive && g.boss && near(g.boss, g, g.boss.r + SHIP_R * 0.8)) hurt(g, DAMAGE.ramBoss, g.x, g.y);
   // Tirs ennemis : seule la petite zone d'impact compte, pour pouvoir se faufiler.
   if (g.alive) for (const s of g.shots) if (!s.dead && near(s, g, s.r + HIT_R)) {
     s.dead = true; hurt(g, DAMAGE.shot, s.x, s.y); if (!g.alive) break;
-  }
-  for (const it of g.items) if (!it.taken && near(it, g, 6.5)) {
-    it.taken = true; g.energy = Math.min(MAX_ENERGY, g.energy + ENERGY_PICKUP);
-    g.events.push({ type: "energy", x: it.x, y: it.y, energy: g.energy });
   }
 
   const inside = o => o.y > -30 && o.y < g.h + 15 && o.x > -15 && o.x < WORLD_W + 15;
   g.bullets = g.bullets.filter(b => !b.dead && inside(b));
   g.shots = g.shots.filter(s => !s.dead && inside(s));
   g.enemies = g.enemies.filter(e => !e.dead && e.y < g.h + 15);
-  g.items = g.items.filter(it => !it.taken && it.y < g.h + 10);
   const ev = g.events; g.events = [];
   return ev;
 }
