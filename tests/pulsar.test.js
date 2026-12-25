@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, toggleMode, shieldWeapon, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -43,7 +43,7 @@ test("pulsar: after the 20-second wave comes a big monster, and time alone never
   assert.ok(g.enemies.length < before, "no new small enemies during the monster fight");
 });
 
-test("pulsar: beating the monster gives all the energy back and starts the next level", () => {
+test("pulsar: beating the monster starts the next level, but never gives energy back", () => {
   const g = createGame(2); g.energy = 1e9;
   for (let i = 0; i < 60 * LEVEL_TIME + 5; i++) step(g, DT);
   for (let i = 0; i < 60 * 3; i++) step(g, DT);       // il entre et commence à tirer
@@ -51,7 +51,7 @@ test("pulsar: beating the monster gives all the energy back and starts the next 
   g.bullets.push({ x: g.boss.x, y: g.boss.y, vx: 0, vy: 0, r: 2, dmg: 1 });
   const ev = step(g, DT).map(e => e.type);
   assert.ok(ev.includes("boss-down") && ev.includes("level"));
-  assert.equal(g.energy, MAX_ENERGY); assert.equal(g.level, 2); assert.equal(g.boss, null);
+  assert.equal(g.energy, 20, "no energy back"); assert.equal(g.level, 2); assert.equal(g.boss, null);
   assert.equal(g.shots.length, 0, "the monster's shots vanish with it");
   assert.equal(g.bossesBeaten, 1); assert.ok(g.score >= 500);
   for (let i = 0; i < 60 * REST_TIME + 2; i++) step(g, DT);
@@ -70,11 +70,46 @@ test("pulsar: the monster gets tougher and nastier, and it shoots", () => {
   assert.ok(g.boss.x > 15 && g.boss.x < WORLD_W - 15 && g.boss.y > 20, "it stays on screen");
 });
 
-test("pulsar: energy never comes back during a wave", () => {
+test("pulsar: energy never comes back, waves and monsters included", () => {
   const g = createGame(13); g.energy = 60;
   let prev = g.energy;
-  for (let i = 0; i < 60 * (LEVEL_TIME - 1) && g.alive; i++) { step(g, DT); assert.ok(g.energy <= prev); prev = g.energy; }
+  for (let i = 0; i < 60 * 200 && g.alive; i++) {
+    if (g.boss && g.boss.y > 40) g.boss.hp = Math.min(g.boss.hp, 0.5);   // monstres vite battus
+    bot(g); step(g, DT);
+    assert.ok(g.energy <= prev, `energy went up at t=${g.t.toFixed(1)}s`); prev = g.energy;
+  }
+  assert.ok(g.bossesBeaten >= 1, "at least one monster was beaten");
   assert.equal(g.items, undefined, "nothing to pick up");
+});
+
+test("pulsar: the button switches between attack and shield shots", () => {
+  const g = createGame(14); g.spawnAcc = -1e9;
+  assert.equal(g.mode, "attack");
+  assert.ok(toggleMode(g)); assert.equal(g.mode, "shield");
+  assert.equal(setMode(g, "shield"), false, "already in shield mode");
+  assert.equal(setMode(g, "laser"), false, "unknown mode");
+  let modes = 0;
+  for (let i = 0; i < 10; i++) modes += step(g, DT).filter(e => e.type === "mode").length;
+  assert.equal(modes, 1, "one event for one switch");
+  assert.ok(g.bullets.length >= shieldWeapon(1).streams && g.bullets.every(b => b.shield));
+  toggleMode(g); assert.equal(g.mode, "attack");
+});
+
+test("pulsar: shield shots destroy enemy shots but never hurt enemies", () => {
+  const g = createGame(15); g.spawnAcc = -1e9; setMode(g, "shield");
+  g.enemies = [{ id: 1, type: "drone", x: g.x, y: g.y - 40, x0: g.x, r: 4, hp: 1, max: 1, age: 0, vy: 0, cool: 99, flash: 0 }];
+  for (let i = 0; i < 6; i++) g.shots.push({ x: g.x + (i - 2.5) * 3, y: g.y - 30, vx: 0, vy: 0, r: 1.7 });
+  for (let i = 0; i < 40; i++) step(g, DT);
+  assert.equal(g.shots.length, 0, "all enemy shots stopped");
+  assert.ok(g.parried >= 6);
+  assert.equal(g.enemies.length, 1); assert.equal(g.enemies[0].hp, 1, "the enemy is untouched");
+  assert.equal(g.energy, MAX_ENERGY);
+  // en attaque, les tirs ennemis passent au travers de nos tirs
+  setMode(g, "attack"); g.bullets = [];
+  g.shots.push({ x: g.x, y: g.y - 20, vx: 0, vy: 0, r: 1.7 });
+  for (let i = 0; i < 10; i++) step(g, DT);
+  assert.ok(g.shots.length >= 1);
+  assert.ok(shieldWeapon(9).pierce > shieldWeapon(1).pierce);
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {
@@ -160,6 +195,9 @@ function bot(g) {
     if (s > bestScore) { bestScore = s; best = x; }
   }
   move(g, best - g.tx, 0);
+  // Bouclier quand beaucoup de tirs arrivent tout près, attaque sinon.
+  const danger = g.shots.filter(sh => sh.y < g.y && g.y - sh.y < 55 && Math.abs(sh.x - g.x) < 12).length;
+  setMode(g, danger >= 2 ? "shield" : "attack");
 }
 
 test("pulsar: a simple robot pilot beats several monsters", () => {
@@ -175,6 +213,16 @@ test("pulsar: a simple robot pilot beats several monsters", () => {
     assert.ok(g.enemies.length < 120 && g.bullets.length < 250 && g.shots.length < 400, "old objects are removed");
   }
   assert.ok(three >= 4, `the robot beat 3 monsters in ${three} games of 5`);
+});
+
+test("pulsar: using the shield at the right moment helps to survive", () => {
+  let withShield = 0, without = 0;
+  for (const seed of [3, 17, 123, 4567, 98765]) {
+    const a = createGame(seed, 170); for (let i = 0; i < 60 * 300 && a.alive; i++) { bot(a); step(a, DT); }
+    const b = createGame(seed, 170); for (let i = 0; i < 60 * 300 && b.alive; i++) { bot(b); setMode(b, "attack"); step(b, DT); }
+    withShield += a.t; without += b.t;
+  }
+  assert.ok(withShield > without * 1.3, `with shield ${withShield.toFixed(0)} s, without ${without.toFixed(0)} s`);
 });
 
 test("pulsar: without moving, the ship does not last forever", () => {
