@@ -2,10 +2,11 @@
 // Le monde fait 100 unités de large et `h` de haut (selon l'écran), y vers le bas.
 // Le vaisseau tire tout seul ; on le déplace en glissant le doigt. Les ennemis tirent aussi :
 // chaque tir reçu ou chaque collision fait baisser la barre d'énergie, la partie s'arrête à 0.
-// On ne peut pas reprendre d'énergie pendant une vague.
-// Un niveau = une vague de 20 secondes, puis un gros monstre. Le battre rend toute l'énergie
-// et fait passer au niveau suivant : nos tirs grossissent et se multiplient, les ennemis
-// arrivent plus nombreux et tirent plus souvent.
+// On ne regagne jamais d'énergie.
+// Un niveau = une vague de 20 secondes, puis un gros monstre. Le battre fait passer au niveau
+// suivant : nos tirs grossissent et se multiplient, les ennemis arrivent plus nombreux et tirent plus souvent.
+// Deux types de tir, qu'on choisit avec un bouton : « attaque » détruit les ennemis,
+// « bouclier » détruit les tirs ennemis mais ne fait aucun dégât aux ennemis.
 
 export const WORLD_W = 100;
 export const SHIP_R = 3.2, SHIP_SPEED = 135;
@@ -73,7 +74,7 @@ export function bossPatterns(level) {
 export function createGame(seed = Date.now(), h = 160) {
   return {
     seed, rand: rng(seed), h, t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
-    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0,
+    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "attack", parried: 0,
     phase: "wave", phaseT: 0, boss: null,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
@@ -127,11 +128,10 @@ function bossDown(g) {
   g.events.push({ type: "boss-down", x: b.x, y: b.y, name: b.name });
   g.boss = null; g.phase = "rest"; g.phaseT = 0;
   g.shots = [];                                             // ses tirs disparaissent avec lui
-  g.energy = MAX_ENERGY;                                    // toute l'énergie rendue pour le niveau suivant
   const before = weapon(L).name;
   g.level = L + 1;
   const w = weapon(g.level);
-  g.events.push({ type: "level", level: g.level, weapon: w.name, newWeapon: w.name !== before, refilled: true });
+  g.events.push({ type: "level", level: g.level, weapon: w.name, newWeapon: w.name !== before });
 }
 
 // Glissé du doigt : déplace la cible du vaisseau (le vaisseau la rejoint vite, sans se téléporter).
@@ -163,7 +163,30 @@ export function spawn(g) {
   else addEnemy(g, type, x, -8, { vy: 26 + 2.2 * L + r() * 8 });
 }
 
+// Tir « bouclier » : un éventail plus large de gros tirs qui détruisent les tirs ennemis
+// (chacun peut en arrêter plusieurs), sans aucun dégât pour les ennemis.
+export function shieldWeapon(level) {
+  const L = Math.max(1, level);
+  // Toujours un nombre impair de rayons : il y en a un droit devant le vaisseau.
+  return { streams: L < 5 ? 3 : 5, r: Math.min(5.5, 3 + 0.2 * (L - 1)), pierce: 2 + Math.floor(L / 3), spread: L < 5 ? 0.42 : 0.62 };
+}
+
+export function setMode(g, mode) {
+  if (mode !== "attack" && mode !== "shield" || mode === g.mode || !g.alive) return false;
+  g.mode = mode; g.events.push({ type: "mode", mode });
+  return true;
+}
+export const toggleMode = g => setMode(g, g.mode === "attack" ? "shield" : "attack");
+
 function fire(g) {
+  if (g.mode === "shield") {
+    const w = shieldWeapon(g.level), n = w.streams;
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1) - 0.5, ang = k * w.spread;
+      g.bullets.push({ shield: true, x: g.x + k * 5, y: g.y - 4, vx: Math.sin(ang) * 150, vy: -Math.cos(ang) * 150, r: w.r, dmg: 0, pierce: w.pierce });
+    }
+    return;
+  }
   const w = weapon(g.level), n = w.streams;
   for (let i = 0; i < n; i++) {
     const k = n === 1 ? 0 : i / (n - 1) - 0.5;          // -0,5 … 0,5
@@ -242,9 +265,18 @@ export function step(g, dt) {
     }
   }
 
-  // Nos tirs contre les ennemis.
+  // Tirs bouclier contre tirs ennemis.
   for (const b of g.bullets) {
-    if (b.dead) continue;
+    if (b.dead || !b.shield) continue;
+    for (const s of g.shots) {
+      if (s.dead || !near(b, s, b.r + s.r)) continue;
+      s.dead = true; g.parried++; g.events.push({ type: "parry", x: s.x, y: s.y });
+      if (--b.pierce <= 0) { b.dead = true; break; }
+    }
+  }
+  // Nos tirs d'attaque contre les ennemis.
+  for (const b of g.bullets) {
+    if (b.dead || b.shield) continue;
     for (const e of g.enemies) {
       if (e.dead || !near(b, e, b.r + e.r)) continue;
       b.dead = true; e.hp -= b.dmg; e.flash = 0.06;

@@ -49,7 +49,13 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 .btn.ghost{background:rgba(255,255,255,.1);color:var(--text);font-weight:700;font-size:16px;box-shadow:none}
 .how{list-style:none;padding:0;margin:0 0 8px;color:var(--muted);font-size:15px}
 .how li{margin:6px 0}.how b{color:var(--text)}
-.stats{display:flex;gap:20px;justify-content:center;color:var(--muted);font-size:15px;margin:6px 0 4px}.stats b{color:var(--text);display:block;font-size:20px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;color:var(--muted);font-size:15px;margin:6px 0 4px}.stats b{color:var(--text);display:block;font-size:20px}
+.modebtn{position:fixed;right:calc(10px + env(safe-area-inset-right,0px));top:56%;transform:translateY(-50%);width:76px;height:76px;border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:28px;line-height:1;touch-action:none;
+  background:rgba(76,242,255,.18);border:2px solid var(--cyan);box-shadow:0 0 18px rgba(76,242,255,.45);color:var(--text)}
+.modebtn small{font-size:11px;font-weight:900;letter-spacing:.04em}
+.modebtn.shield{background:rgba(93,255,143,.2);border-color:#5dff8f;box-shadow:0 0 22px rgba(93,255,143,.6)}
+.modebtn:active{transform:translateY(-50%) scale(.94)}
 .hint{position:fixed;left:0;right:0;bottom:calc(30px + var(--sb));text-align:center;font-weight:700;font-size:15px;color:var(--muted);pointer-events:none;transition:opacity .6s}
 .small{color:var(--muted);font-size:13px;margin-top:22px}
 </style>
@@ -64,7 +70,8 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 <div class="energy" id="energy" hidden><div class="bar"><i id="energyFill"></i></div><small id="energyTxt">NIVEAU 1 · ÉNERGIE 100</small></div>
 <div class="boss" id="bossBox" hidden><small id="bossName"></small><div class="bar"><i id="bossFill"></i></div></div>
 <div class="banner" id="banner"><b id="bannerT"></b><span id="bannerS"></span></div>
-<div class="hint" id="hint" hidden>👆 Glissez le doigt n'importe où pour piloter</div>
+<button class="modebtn" id="modeBtn" hidden aria-label="Changer de tir"><span id="modeIcon">💥</span><small id="modeTxt">ATTAQUE</small></button>
+<div class="hint" id="hint" hidden>👆 Glissez pour piloter · bouton à droite : bouclier</div>
 
 <div class="over" id="menu">
   <h1>PULSAR</h1>
@@ -74,7 +81,8 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
     <li>💥 <b>Vos tirs</b> grossissent à chaque niveau</li>
     <li>👾 <b>Les ennemis</b> arrivent en masse et vous tirent dessus</li>
     <li>🔋 <b>Esquivez</b> : chaque tir reçu vide votre énergie</li>
-    <li>👹 <b>Un gros monstre</b> à la fin de chaque niveau : battez-le pour recharger toute votre énergie</li>
+    <li>🛡️ <b>Le bouton à droite</b> passe en bouclier : vos tirs détruisent les leurs, mais ne tuent plus personne</li>
+    <li>👹 <b>Un gros monstre</b> à la fin de chaque niveau. L'énergie ne revient jamais !</li>
   </ul>
   <div class="rec" id="menuBest"></div>
   <button class="btn" id="playBtn">▶ Décoller</button>
@@ -100,7 +108,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 </div>
 
 <script type="module">
-import { createGame, step, move, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { createGame, step, move, toggleMode, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -163,10 +171,20 @@ function start() {
   game = createGame((Math.random() * 2 ** 31) | 0, worldH);
   layout(); parts = []; pops = []; shake = 0; redFlash = 0;
   mode = "play";
-  $("menu").hidden = $("end").hidden = $("pause").hidden = true; $("hud").hidden = $("energy").hidden = false;
+  $("menu").hidden = $("end").hidden = $("pause").hidden = true; $("hud").hidden = $("energy").hidden = $("modeBtn").hidden = false;
+  showMode();
   $("hint").hidden = store.games > 2; $("hint").style.opacity = 1;
   updateHud(); last = performance.now();
   showBanner("NIVEAU 1", weapon(1).name);
+}
+function showMode() {
+  const sh = game && game.mode === "shield";
+  $("modeBtn").classList.toggle("shield", sh);
+  $("modeIcon").textContent = sh ? "🛡️" : "💥"; $("modeTxt").textContent = sh ? "BOUCLIER" : "ATTAQUE";
+}
+function switchMode() {
+  if (mode !== "play" || !toggleMode(game)) return;
+  showMode(); beep(game.mode === "shield" ? 520 : 760, 0.08, "triangle", 0.07, game.mode === "shield" ? -200 : 300);
 }
 function updateHud() {
   $("score").textContent = game.score.toLocaleString("fr-FR");
@@ -189,18 +207,18 @@ function gameOver() {
   store.games = store.games + 1; if (rec) store.best = s;
   setTimeout(() => {
     if (mode !== "dead") return;
-    $("hud").hidden = $("energy").hidden = $("bossBox").hidden = true; $("end").hidden = false; $("banner").classList.remove("on");
+    $("hud").hidden = $("energy").hidden = $("bossBox").hidden = $("modeBtn").hidden = true; $("end").hidden = false; $("banner").classList.remove("on");
     $("endScore").textContent = s.toLocaleString("fr-FR");
     $("endRec").textContent = rec && s > 0 ? "★ Nouveau record ★" : "";
     const m = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
-    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres battus" : "monstre battu"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${m}:${sec}</b>temps</div>`;
+    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres" : "monstre"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.parried}</b>tirs bloqués</div><div><b>${m}:${sec}</b>temps</div>`;
     $("endInfo").textContent = rec ? (best ? "Ancien record : " + best.toLocaleString("fr-FR") : "") : "Record : " + best.toLocaleString("fr-FR");
     $("shareBtn").hidden = !navigator.share;
   }, 1100);
 }
 function pause() { if (mode !== "play") return; mode = "pause"; $("pause").hidden = false; }
 function resume() { if (mode !== "pause") return; $("pause").hidden = true; mode = "play"; last = performance.now(); }
-function home() { mode = "menu"; game = null; layout(); $("pause").hidden = $("end").hidden = $("hud").hidden = $("energy").hidden = $("bossBox").hidden = true; $("banner").classList.remove("on"); showMenu(); }
+function home() { mode = "menu"; game = null; layout(); $("pause").hidden = $("end").hidden = $("hud").hidden = $("energy").hidden = $("bossBox").hidden = $("modeBtn").hidden = true; $("banner").classList.remove("on"); showMenu(); }
 function showMenu() {
   $("menu").hidden = false;
   $("menuBest").textContent = store.best ? "Record : " + store.best.toLocaleString("fr-FR") : "";
@@ -222,12 +240,15 @@ const keys = {};
 const KEYMAP = { ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r", ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d" };
 addEventListener("keydown", e => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 1; e.preventDefault(); }
+  else if ((e.code === "KeyX" || e.code === "ShiftLeft" || e.code === "ShiftRight") && !e.repeat) { e.preventDefault(); switchMode(); }
   else if ((e.code === "Space" || e.code === "Enter") && !e.repeat) {
     e.preventDefault();
-    if (mode === "menu" || (mode === "dead" && !$("end").hidden)) start(); else if (mode === "pause") resume();
+    if (mode === "play") switchMode();
+    else if (mode === "menu" || (mode === "dead" && !$("end").hidden)) start(); else if (mode === "pause") resume();
   } else if (e.code === "Escape" || e.code === "KeyP") mode === "pause" ? resume() : pause();
 });
 addEventListener("keyup", e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = 0; });
+$("modeBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); switchMode(); });
 $("playBtn").onclick = start; $("againBtn").onclick = start; $("homeBtn").onclick = home;
 $("pauseBtn").onclick = pause; $("resumeBtn").onclick = resume; $("quitBtn").onclick = home;
 $("soundBtn").onclick = () => { store.sound = !store.sound; showMenu(); if (store.sound) beep(660, 0.08); };
@@ -243,7 +264,7 @@ function burst(x, y, colors, n, speed, life, size = 2.5) {
   }
 }
 function handle(events) {
-  let shotSound = false;
+  let shotSound = false, parrySound = false;
   for (const e of events) {
     if (e.type === "kill") {
       const big = e.kind === "tank";
@@ -252,6 +273,9 @@ function handle(events) {
       noise(big ? 0.6 : 0.18, big ? 0.35 : 0.12, big ? 700 : 2200);
       if (big) shake = Math.max(shake, 0.45);
       updateHud();
+    } else if (e.type === "parry") {
+      parts.push({ x: X(e.x), y: Y(e.y), vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60, life: 0.25, max: 0.25, color: "#b9ffd0", r: 3.5 });
+      parrySound = true;
     } else if (e.type === "hit") { if (Math.random() < 0.4) parts.push({ x: X(e.x), y: Y(e.y), vx: 0, vy: -20, life: 0.12, max: 0.12, color: "#fff", r: 3 }); }
     else if (e.type === "enemy-shot") shotSound = true;
     else if (e.type === "hurt") {
@@ -265,7 +289,7 @@ function handle(events) {
       burst(X(e.x), Y(e.y), ["#4cf2ff", "#ffffff", "#ff4fa3", "#ffd23f"], 70, 320, 1.2, 3.5);
       gameOver();
     } else if (e.type === "boss") {
-      showBanner("⚠ " + e.name.toUpperCase() + " ⚠", "Battez-le pour recharger votre énergie", true, 2.6);
+      showBanner("⚠ " + e.name.toUpperCase() + " ⚠", "Battez-le pour passer au niveau suivant", true, 2.6);
       for (let i = 0; i < 4; i++) beep(i % 2 ? 330 : 440, 0.22, "sawtooth", 0.06, 0, i * 0.25);
       shake = Math.max(shake, 0.4); updateBossBar();
     } else if (e.type === "boss-down") {
@@ -276,11 +300,12 @@ function handle(events) {
       pops.push({ x, y: y + 20, t: 0, txt: "+" + (500 * (game.level - 1)).toLocaleString("fr-FR"), c: "#ffd23f" });
     } else if (e.type === "level") {
       const what = e.newWeapon ? e.weapon + " !" : "Tirs plus gros !";
-      showBanner("NIVEAU " + e.level, e.refilled ? "Énergie rechargée · " + what : what, false, 2.4);
+      showBanner("NIVEAU " + e.level, what, false, 2.4);
       [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.12, "triangle", 0.09, 0, i * 0.08));
       updateHud();
     }
   }
+  if (parrySound) beep(1500, 0.04, "sine", 0.03, 300);
   if (shotSound && Math.random() < 0.5) beep(500, 0.1, "square", 0.02, -250);
 }
 
@@ -395,7 +420,12 @@ function drawGame(t) {
   const bc = bulletColor(game.level);
   ctx.shadowColor = bc; ctx.shadowBlur = 10;
   for (const b of game.bullets) {                                  // tirs du joueur : capsules lumineuses
-    const r = b.r * S; ctx.fillStyle = bc;
+    const r = b.r * S;
+    if (b.shield) {                                                // tirs bouclier : anneaux verts
+      ctx.shadowColor = "#5dff8f"; ctx.strokeStyle = "#5dff8f"; ctx.lineWidth = Math.max(2, r * 0.28); ctx.fillStyle = "rgba(93,255,143,.18)";
+      ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), r, 0, 7); ctx.fill(); ctx.stroke(); ctx.shadowColor = bc; continue;
+    }
+    ctx.fillStyle = bc;
     ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.75, r * 1.7, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.35, r * 1.1, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
   }
