@@ -118,7 +118,8 @@ body.sky .over{background:radial-gradient(ellipse at center,rgba(10,40,70,.35),r
 </div>
 
 <script type="module">
-import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, scenery, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { spaceResize, drawSpaceBackground } from "./space.js";
 import { SKY_COLORS, skyResize, drawSkyBackground, drawClouds, drawJet, drawSkyEnemy, drawSkyBoss } from "./sky.js";
 
 const $ = id => document.getElementById(id);
@@ -139,19 +140,9 @@ function layout() { const h = game ? game.h : worldH; S = Math.min(W / WORLD_W, 
 function resize() {
   DPR = Math.min(2.5, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  worldH = worldHFor(); layout(); makeStars(); skyResize(W, H);
+  worldH = worldHFor(); layout(); spaceResize(W, H); skyResize(W, H);
 }
 const X = x => OX + x * S, Y = y => OY + y * S;
-let stars = [], nebulas = [];
-function makeStars() {
-  stars = [];
-  for (let layer = 0; layer < 3; layer++) for (let i = 0; i < W * H / (9000 - layer * 2500); i++)
-    stars.push({ x: Math.random() * W, y: Math.random() * H, layer, r: 0.6 + layer * 0.5 + Math.random() * 0.6, a: 0.35 + layer * 0.22 });
-  nebulas = [
-    { x: W * 0.2, y: H * 0.3, r: Math.max(W, H) * 0.45, c: "rgba(143,123,255,.13)" },
-    { x: W * 0.85, y: H * 0.75, r: Math.max(W, H) * 0.4, c: "rgba(255,79,163,.10)" },
-  ];
-}
 addEventListener("resize", resize);
 
 // ---------- Son ----------
@@ -187,7 +178,7 @@ function start() {
   showMode();
   $("hint").hidden = store.games > 2; $("hint").style.opacity = 1;
   updateHud(); last = performance.now();
-  showBanner("NIVEAU 1", weapon(1).name);
+  showBanner("NIVEAU 1", SCENE_LABELS[scenery(game.theme, 1)] + " · " + weapon(1).name);
 }
 function showMode() {
   const sp = game && game.mode === "spread";
@@ -210,7 +201,7 @@ function updateHud() {
 function updateBossBar() {
   const b = game && game.boss;
   $("bossBox").hidden = !b;
-  if (b) { $("bossName").textContent = (game.theme === "sky" ? (b.variant === 0 ? "⚓ " : "🏭 ") : "👹 ") + b.name.toUpperCase(); $("bossFill").style.width = Math.max(0, b.hp / b.max * 100) + "%"; }
+  if (b) { $("bossName").textContent = (game.theme === "sky" ? ["⚓ ", "🏭 ", "🌴 ", "🏜️ "][b.variant] : "👹 ") + b.name.toUpperCase(); $("bossFill").style.width = Math.max(0, b.hp / b.max * 100) + "%"; }
 }
 function showBanner(t, s, alert = false, time = 1.8) { $("bannerT").textContent = t; $("bannerS").textContent = s || ""; $("banner").classList.toggle("alert", alert); $("banner").classList.add("on"); bannerTimer = time; }
 function gameOver() {
@@ -240,7 +231,7 @@ function showMenu() {
   $("themeSpace").classList.toggle("on", !sky); $("themeSky").classList.toggle("on", sky);
   $("themeSpace").setAttribute("aria-checked", !sky); $("themeSky").setAttribute("aria-checked", sky);
   $("menuSub").textContent = sky ? "Votre avion de chasse tire tout seul. Eux aussi. À vous d'esquiver." : "Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.";
-  $("menuBoss").innerHTML = sky ? "⚓ <b>Un porte-avions</b> ou 🏭 <b>une base</b> à détruire" : "👹 <b>Un gros monstre</b> à chaque fin de niveau";
+  $("menuBoss").innerHTML = sky ? "⚓ <b>Mer, campagne, jungle, désert</b> : une cible à détruire" : "👹 <b>Nébuleuse, planètes, astéroïdes, trou noir</b> : un monstre à battre";
 }
 
 // ---------- Commandes : glisser n'importe où (déplacement relatif), ou flèches ----------
@@ -338,7 +329,7 @@ function handle(events) {
       shake = 1.2; noise(1.4, 0.5, 600); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 200]);
       pops.push({ x, y: y + 20, t: 0, txt: "+" + (500 * (game.level - 1)).toLocaleString("fr-FR"), c: "#ffd23f" });
     } else if (e.type === "level") {
-      const what = (e.newWeapon ? e.weapon + " ! " : "") + "Concentré + fort · Éventail + rapide";
+      const what = SCENE_LABELS[scenery(game.theme, e.level)] + " · " + (e.newWeapon ? e.weapon + " !" : "Tirs plus forts");
       showBanner("NIVEAU " + e.level, what, false, 2.4);
       [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.12, "triangle", 0.09, 0, i * 0.08));
       updateHud();
@@ -350,19 +341,17 @@ function handle(events) {
 
 // ---------- Dessin ----------
 const sky = () => (game ? game.theme : store.theme) === "sky";
-function drawBackground(dt, speed) {
+// Le décor change à chaque niveau : 4 paysages dans le ciel, 4 décors dans l'espace.
+const SCENE_LABELS = { sea: "🌊 Mer", land: "🌾 Campagne", jungle: "🌴 Jungle", desert: "🏜️ Désert",
+  nebula: "🌌 Nébuleuse", planets: "🪐 Planètes", asteroids: "☄️ Astéroïdes", blackhole: "🕳️ Trou noir" };
+function drawBackground(dt, speed, t) {
+  const level = game ? game.level : 1;
   if (sky()) {
-    drawSkyBackground(ctx, W, H, dt, speed, terrain(game ? game.level : 1));
+    drawSkyBackground(ctx, W, H, dt, speed, terrain(level));
     drawClouds(ctx, W, H, dt, speed, game ? 1 : 0.4);
     return;
   }
-  ctx.fillStyle = "#07061a"; ctx.fillRect(0, 0, W, H);
-  for (const n of nebulas) { const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r); g.addColorStop(0, n.c); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
-  for (const s of stars) {
-    s.y += (12 + s.layer * 30) * speed * dt; if (s.y > H) { s.y -= H; s.x = Math.random() * W; }
-    ctx.globalAlpha = s.a; ctx.fillStyle = "#fff"; ctx.fillRect(s.x, s.y, s.r, s.r * (1 + s.layer * speed));
-  }
-  ctx.globalAlpha = 1;
+  drawSpaceBackground(ctx, W, H, dt, speed, scenery("space", level), t);
 }
 function drawShip(x, y, t, blink) {
   if (sky()) return drawJet(ctx, x, y, S, t, blink);
@@ -555,7 +544,7 @@ function frame(now) {
   }
   if (bannerTimer > 0 && mode !== "pause") { bannerTimer -= dt; if (bannerTimer <= 0) $("banner").classList.remove("on"); }
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  drawBackground(mode === "pause" ? 0 : dt, game ? 1 + game.level * 0.08 : 0.8);
+  drawBackground(mode === "pause" ? 0 : dt, game ? 1 + game.level * 0.08 : 0.8, t);
   ctx.save();
   if (shake > 0) { ctx.translate((Math.random() - 0.5) * 14 * shake, (Math.random() - 0.5) * 14 * shake); shake = Math.max(0, shake - dt * 2.4); }
   if (game) drawGame(t);

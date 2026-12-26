@@ -1,6 +1,6 @@
 // PULSAR : le jeu marche même sans réseau (réseau d'abord, copie locale sinon).
-const CACHE = 'pulsar-v2';
-const FILES = ['./', './index.html', './game.js', './sky.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-180.png'];
+const CACHE = 'pulsar-v3';
+const FILES = ['./', './index.html', './game.js', './sky.js', './space.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => {})))).then(() => self.skipWaiting()));
 });

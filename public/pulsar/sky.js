@@ -1,5 +1,5 @@
-// PULSAR, décor « ciel » : avion de chasse, avions et hélicoptères ennemis, porte-avions et base
-// militaire, mer ou terre qui défilent sous des nuages. Dessin seulement : les règles sont dans game.js.
+// PULSAR, décor « ciel » : avion de chasse, avions et hélicoptères ennemis, et quatre paysages qui
+// défilent sous des nuages (mer, campagne, jungle, désert), chacun avec sa cible de fin de niveau. Dessin seulement : les règles sont dans game.js.
 
 // Couleurs des explosions par type d'ennemi.
 export const SKY_COLORS = { drone: "#ff6a3c", zigzag: "#ffb347", shooter: "#ff8a3c", tank: "#ffd23f", swarm: "#ff5a3c" };
@@ -11,9 +11,14 @@ function tile(W, H, paint) {
   paint(c.getContext("2d"), c.width, c.height); return c;
 }
 const rnd = (a, b) => a + Math.random() * (b - a);
+// Une rivière qui serpente et se raccorde parfaitement en haut et en bas (le paysage défile en boucle).
+function river(g, W, H, x0, amp) {
+  const ph = rnd(0, 6); g.beginPath();
+  for (let y = -20; y <= H + 20; y += 6) g.lineTo(x0 + Math.sin(y / H * Math.PI * 2 + ph) * amp, y);
+}
 
 function paintSea(g, W, H) {
-  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, "#0d5a8c"); gr.addColorStop(1, "#0a4572");
+  const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, "#0d5a8c"); gr.addColorStop(1, "#0a4572");
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
   for (let i = 0; i < W * H / 9000; i++) {                       // reflets et petites vagues
     const x = rnd(0, W), y = rnd(0, H), w = rnd(8, 26);
@@ -40,8 +45,7 @@ function paintLand(g, W, H) {
   }
   // une rivière qui serpente du haut en bas (raccord en haut et en bas pour défiler sans couture)
   const rx = rnd(W * 0.2, W * 0.8);
-  g.strokeStyle = "#3d7fb0"; g.lineWidth = 14; g.lineCap = "round"; g.beginPath(); g.moveTo(rx, -10);
-  g.bezierCurveTo(rx + W * 0.25, H * 0.3, rx - W * 0.25, H * 0.7, rx, H + 10); g.stroke();
+  g.strokeStyle = "#3d7fb0"; g.lineWidth = 14; g.lineCap = "round"; river(g, W, H, rx, W * 0.15); g.stroke();
   g.strokeStyle = "rgba(255,255,255,.25)"; g.lineWidth = 3; g.stroke();
   // une route droite
   const ry = rnd(H * 0.2, H * 0.8);
@@ -51,10 +55,62 @@ function paintLand(g, W, H) {
   for (let i = 0; i < 8; i++) { const x = rnd(0, W), y = rnd(0, H); g.fillStyle = "#e9e1d0"; g.fillRect(x, y, 9, 7); g.fillStyle = "#b5523b"; g.fillRect(x, y, 9, 3); }
 }
 
-let sea = null, land = null, clouds = [], scroll = 0, landMix = 0, size = "";
+function paintJungle(g, W, H) {
+  g.fillStyle = "#1f4d22"; g.fillRect(0, 0, W, H);
+  // canopée : des milliers de cimes d'arbres de verts différents
+  const greens = ["#2a6b2c", "#327d33", "#1e5a24", "#3d8c3a", "#2f7131", "#4a9a3f", "#256128"];
+  for (let i = 0; i < W * H / 120; i++) {
+    const x = rnd(0, W), y = rnd(0, H), r = rnd(5, 13);
+    const c = greens[(Math.random() * greens.length) | 0];
+    for (const oy of [0, -H, H]) {                                // recopié en haut et en bas : pas de raccord visible
+      if (y + oy < -r || y + oy > H + r) continue;
+      g.fillStyle = c; g.beginPath(); g.arc(x, y + oy, r, 0, 7); g.fill();
+      g.fillStyle = "rgba(255,255,255,.07)"; g.beginPath(); g.arc(x - r * 0.3, y + oy - r * 0.3, r * 0.5, 0, 7); g.fill();
+    }
+  }
+  // un fleuve boueux qui serpente
+  const rx = rnd(W * 0.25, W * 0.75);
+  g.strokeStyle = "#164018"; g.lineWidth = 30; g.lineCap = "round"; g.lineJoin = "round"; river(g, W, H, rx, W * 0.18); g.stroke();
+  g.strokeStyle = "#8c7b47"; g.lineWidth = 18; g.stroke();
+  // clairières et palmiers
+  for (let k = 0; k < 3; k++) {
+    const x = rnd(0, W), y = rnd(0, H);
+    g.fillStyle = "#6b8f3a"; g.beginPath(); g.ellipse(x, y, rnd(14, 24), rnd(10, 18), rnd(0, 3), 0, 7); g.fill();
+    g.strokeStyle = "#2d6a2a"; g.lineWidth = 3;
+    for (let a = 0; a < 6; a++) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9); g.stroke(); }
+  }
+}
+function paintDesert(g, W, H) {
+  const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, "#e2b96a"); gr.addColorStop(1, "#d4a556");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // dunes : longues vagues claires et ombrées
+  for (let i = 0; i < H / 22; i++) {
+    const y = i * 22 + rnd(-6, 6), amp = rnd(4, 10), ph = rnd(0, 6);
+    g.strokeStyle = "rgba(150,95,30,.28)"; g.lineWidth = rnd(3, 6); g.beginPath();
+    for (let x = 0; x <= W; x += 10) g.lineTo(x, y + Math.sin(x / 40 + ph) * amp);
+    g.stroke();
+    g.strokeStyle = "rgba(255,240,200,.35)"; g.lineWidth = 2; g.beginPath();
+    for (let x = 0; x <= W; x += 10) g.lineTo(x, y - 4 + Math.sin(x / 40 + ph) * amp);
+    g.stroke();
+  }
+  // rochers et cactus
+  for (let i = 0; i < W * H / 6000; i++) { g.fillStyle = Math.random() < 0.5 ? "#a27a45" : "#8f6a3b"; g.beginPath(); g.ellipse(rnd(0, W), rnd(0, H), rnd(3, 8), rnd(2, 6), rnd(0, 3), 0, 7); g.fill(); }
+  for (let i = 0; i < 10; i++) { const x = rnd(0, W), y = rnd(0, H); g.fillStyle = "#4f8a3a"; g.fillRect(x, y, 3, 9); g.fillRect(x - 3, y + 2, 3, 2); g.fillRect(x - 3, y - 1, 2, 4); g.fillRect(x + 3, y + 4, 3, 2); g.fillRect(x + 4, y + 1, 2, 4); }
+  // une oasis
+  const ox = rnd(W * 0.15, W * 0.85), oy = rnd(H * 0.15, H * 0.85);
+  g.fillStyle = "#6c9a4a"; g.beginPath(); g.ellipse(ox, oy, 30, 20, 0, 0, 7); g.fill();
+  g.fillStyle = "#3a8fb5"; g.beginPath(); g.ellipse(ox, oy, 18, 11, 0, 0, 7); g.fill();
+  g.fillStyle = "#2f6e2c"; for (let a = 0; a < 7; a++) { g.beginPath(); g.arc(ox + Math.cos(a) * 24, oy + Math.sin(a) * 16, 5, 0, 7); g.fill(); }
+  // une piste dans le sable
+  const px = rnd(W * 0.1, W * 0.9);
+  g.strokeStyle = "rgba(120,80,40,.35)"; g.lineWidth = 7; river(g, W, H, px, 40); g.stroke();
+}
+
+const PAINT = { sea: paintSea, land: paintLand, jungle: paintJungle, desert: paintDesert };
+let tiles = {}, clouds = [], scroll = 0, cur = "sea", prev = null, fade = 1, size = "";
 export function skyResize(W, H) {
   size = W + "x" + H;
-  sea = tile(W, H, paintSea); land = tile(W, H, paintLand);
+  tiles = {}; for (const k in PAINT) tiles[k] = tile(W, H, PAINT[k]);
   clouds = [];
   for (let i = 0; i < 6; i++) clouds.push(newCloud(W, H, rnd(-0.1, 1) * H));
 }
@@ -64,14 +120,17 @@ function newCloud(W, H, y) {
   return { x: rnd(-0.1, 1.1) * W, y: y ?? -r * 2.5, r, puffs, speed: rnd(0.9, 1.6), a: rnd(0.3, 0.55) };
 }
 
-// level : le terrain suit le niveau (mer ou terre), avec un fondu quand on change.
+// Le paysage suit le niveau, avec un fondu de 1,5 s quand il change.
 export function drawSkyBackground(ctx, W, H, dt, speed, terrainName) {
-  if (!sea || size !== W + "x" + H) skyResize(W, H);
+  if (!tiles.sea || size !== W + "x" + H) skyResize(W, H);
+  if (!PAINT[terrainName]) terrainName = "sea";
+  if (terrainName !== cur) { prev = cur; cur = terrainName; fade = 0; }
+  fade = Math.min(1, fade + dt / 1.5);
   scroll = (scroll + 26 * speed * dt) % H;
-  landMix += ((terrainName === "land" ? 1 : 0) - landMix) * Math.min(1, dt * 1.2);
   const y = Math.floor(scroll);
   const layer = (img, a) => { if (a <= 0.01) return; ctx.globalAlpha = a; ctx.drawImage(img, 0, y, W, H); ctx.drawImage(img, 0, y - H, W, H); };
-  layer(sea, 1); layer(land, landMix); ctx.globalAlpha = 1;
+  if (prev && fade < 1) layer(tiles[prev], 1);
+  layer(tiles[cur], prev ? fade : 1); ctx.globalAlpha = 1;
   // brume légère de l'altitude
   ctx.fillStyle = "rgba(200,230,255,.10)"; ctx.fillRect(0, 0, W, H);
 }
@@ -180,7 +239,12 @@ function enemyBody(ctx, e, r, t, shadow, hit) {
   }
 }
 
-// ---------- Fins de niveau : le porte-avions et la base militaire ----------
+// ---------- Fins de niveau : le porte-avions et les trois bases ----------
+const BASES = {
+  1: { ground: "rgba(120,100,60,.55)", wall: "#8a8f7a", hangar: "#6d7463", bunker: "#5a5f52" },       // base militaire
+  2: { ground: "rgba(60,80,30,.65)", wall: "#6b5a3a", hangar: "#5d6b3c", bunker: "#4a5530" },         // camp de la jungle
+  3: { ground: "rgba(190,150,90,.6)", wall: "#b59a6a", hangar: "#a8957a", bunker: "#9a8a6a" },        // base du désert
+};
 export function drawSkyBoss(ctx, b, x, y, r, t, ship) {
   const hit = b.flash > 0, angry = b.hp < b.max / 2;
   ctx.save(); ctx.translate(x, y);
@@ -214,11 +278,12 @@ export function drawSkyBoss(ctx, b, x, y, r, t, ship) {
       ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(1, 1); ctx.lineTo(5, -1); ctx.lineTo(5, -2); ctx.lineTo(1, -2); ctx.lineTo(1.5, -5); ctx.lineTo(-1.5, -5); ctx.lineTo(-1, -2); ctx.lineTo(-5, -2); ctx.lineTo(-5, -1); ctx.lineTo(-1, 1); ctx.closePath(); ctx.fill(); ctx.restore();
     }
     turret(-r * 0.85, r * 0.9); turret(r * 0.85, r * 0.9); turret(0, r * 1.5, 1.2);
-  } else {                                                         // La Base militaire
+  } else {                                                         // Les bases : militaire, de la jungle, du désert
+    const P = BASES[b.variant] || BASES[1];
     // terrain dégagé autour
-    ctx.fillStyle = "rgba(120,100,60,.55)"; ctx.beginPath(); ctx.roundRect(-r * 1.75, -r * 1.45, r * 3.5, r * 2.9, r * 0.25); ctx.fill();
+    ctx.fillStyle = P.ground; ctx.beginPath(); ctx.roundRect(-r * 1.75, -r * 1.45, r * 3.5, r * 2.9, r * 0.25); ctx.fill();
     // enceinte
-    ctx.strokeStyle = hit ? "#fff" : "#8a8f7a"; ctx.lineWidth = r * 0.1; ctx.strokeRect(-r * 1.55, -r * 1.25, r * 3.1, r * 2.5);
+    ctx.strokeStyle = hit ? "#fff" : P.wall; ctx.lineWidth = r * 0.1; ctx.strokeRect(-r * 1.55, -r * 1.25, r * 3.1, r * 2.5);
     // piste et hélipad
     ctx.fillStyle = hit ? "#fff" : "#4b4e52"; ctx.fillRect(-r * 1.35, -r * 1.05, r * 0.5, r * 2.1);
     ctx.fillStyle = "#e8e2c0"; for (let k = -0.95; k < 0.95; k += 0.3) ctx.fillRect(-r * 1.12, r * k, r * 0.05, r * 0.16);
@@ -226,9 +291,16 @@ export function drawSkyBoss(ctx, b, x, y, r, t, ship) {
     ctx.strokeStyle = "#e8e2c0"; ctx.lineWidth = r * 0.05; ctx.beginPath(); ctx.arc(r * 0.95, -r * 0.6, r * 0.28, 0, 7); ctx.stroke();
     ctx.font = `900 ${Math.round(r * 0.34)}px system-ui,sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#e8e2c0"; ctx.fillText("H", r * 0.95, -r * 0.58);
     // hangars et bunker central
-    ctx.fillStyle = hit ? "#fff" : "#6d7463"; ctx.fillRect(-r * 0.65, -r * 1.0, r * 0.7, r * 0.5); ctx.fillRect(-r * 0.65, r * 0.45, r * 0.7, r * 0.5);
+    ctx.fillStyle = hit ? "#fff" : P.hangar; ctx.fillRect(-r * 0.65, -r * 1.0, r * 0.7, r * 0.5); ctx.fillRect(-r * 0.65, r * 0.45, r * 0.7, r * 0.5);
     ctx.fillStyle = "rgba(0,0,0,.25)"; for (let k = 0; k < 4; k++) { ctx.fillRect(-r * 0.6 + k * r * 0.17, -r * 1.0, r * 0.03, r * 0.5); ctx.fillRect(-r * 0.6 + k * r * 0.17, r * 0.45, r * 0.03, r * 0.5); }
-    ctx.fillStyle = hit ? "#fff" : "#5a5f52"; ctx.beginPath(); ctx.roundRect(r * 0.2, -r * 0.1, r * 1.1, r * 0.95, r * 0.12); ctx.fill();
+    ctx.fillStyle = hit ? "#fff" : P.bunker; ctx.beginPath(); ctx.roundRect(r * 0.2, -r * 0.1, r * 1.1, r * 0.95, r * 0.12); ctx.fill();
+    if (b.variant === 2 && !hit) {                                 // jungle : filets de camouflage et palmiers
+      ctx.fillStyle = "rgba(40,90,35,.75)";
+      for (const [cx, cy] of [[-0.3, -0.75], [-0.3, 0.7], [0.75, 0.35], [1.3, 1.0], [-1.5, 0.2]]) { ctx.beginPath(); ctx.arc(cx * r, cy * r, r * 0.22, 0, 7); ctx.arc(cx * r + r * 0.15, cy * r + r * 0.1, r * 0.18, 0, 7); ctx.fill(); }
+    }
+    if (b.variant === 3 && !hit) {                                 // désert : silos à missiles
+      for (const cx of [-0.15, 0.25]) { ctx.fillStyle = "#cfc6b0"; ctx.beginPath(); ctx.arc(cx * r, r * 1.0, r * 0.16, 0, 7); ctx.fill(); ctx.fillStyle = "#5a5446"; ctx.beginPath(); ctx.arc(cx * r, r * 1.0, r * 0.08, 0, 7); ctx.fill(); }
+    }
     ctx.fillStyle = angry ? "#ff3b3b" : "#ffd23f"; ctx.beginPath(); ctx.arc(r * 0.75, r * 0.38, r * 0.12 * (1 + 0.2 * Math.sin(t * 8)), 0, 7); ctx.fill();
     // radar qui tourne
     ctx.save(); ctx.translate(-r * 0.3, -r * 0.05); ctx.fillStyle = "#c8cdd2"; ctx.beginPath(); ctx.arc(0, 0, r * 0.12, 0, 7); ctx.fill();
