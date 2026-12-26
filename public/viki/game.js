@@ -159,7 +159,7 @@ function stepHens(g, dt) {
   while (g.hens.filter(h => h.kind !== "g").length < HEN_COUNT) spawnHen(g);
 }
 function eat(g, h) {
-  h.eaten = true; g.eaten++; g.bite = 0.35;
+  h.eaten = true; g.eaten++; g.bite = 0.6; g.prey = h.kind;
   g.combo = Math.min(MAX_COMBO, g.combo + 1); g.comboT = COMBO_TIME;
   const pts = HENS[h.kind].points * g.combo; g.points += pts;
   if (g.charge < POINT_NEED && ++g.charge === POINT_NEED) g.events.push({ type: "ready", x: g.x, y: g.y });

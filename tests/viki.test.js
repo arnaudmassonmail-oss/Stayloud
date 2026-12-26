@@ -117,7 +117,7 @@ test("viki: a simple robot player eats many hens, a lazy one loses", () => {
 });
 
 test("viki: every drawing is valid (no NaN, no undefined, balanced groups)", () => {
-  const all = [0, 0.5, 1, "jump", "stand", "point", "hurt"].map(p => art.viki(p)).concat(art.viki(0, { hen: 1 }), "wrkg".split("").flatMap(k => [art.hen(k), art.hen(k, 1)]),
+  const all = [0, 0.5, 1, "jump", "stand", "point", "hurt"].map(p => art.viki(p)).concat(art.viki(0, { hen: "w" }), "wrkg".split("").flatMap(k => [art.hen(k), art.hen(k, 1)]),
     ["s", "b", "t"].flatMap(k => [art.human(k), art.human(k, 0)]), art.barbed(260), art.efence(260, 0), art.slipper(), art.bone(), art.yard(WORLD_W, WORLD_H, () => 0.5), art.poster());
   for (const s of all) { assert.ok(!/NaN|undefined/.test(s)); assert.equal(s.split("<g").length, s.split("</g>").length); }
 });

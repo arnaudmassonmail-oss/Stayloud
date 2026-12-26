@@ -150,7 +150,7 @@ const VB = [-30, -50, 510, 360], MB = [-190, -120, 480, 460], RUN = 5;
 const loading = (async () => {
   const jobs = [];
   for (let i = 0; i < RUN; i++) {
-    jobs.push(add("run" + i, art.viki(i / (RUN - 1)), VB, 215, 268, .3), add("eat" + i, art.viki(i / (RUN - 1), { hen: 1 }), VB, 215, 268, .3));
+    jobs.push(add("run" + i, art.viki(i / (RUN - 1)), VB, 215, 268, .3), ...Object.keys(HENS).map(k => add("eat" + k + i, art.viki(i / (RUN - 1), { hen: k }), VB, 215, 268, .3)));
   }
   for (const p of ["jump", "stand", "point", "hurt"]) jobs.push(add(p, art.viki(p), VB, 215, p === "jump" ? 268 : 288, .3));
   for (const k in HENS) jobs.push(add("hen" + k, art.hen(k), [-14, -44, 156, 172], 66, 114, .42), add("fly" + k, art.hen(k, 1), [-14, -44, 156, 172], 66, 114, .42));
@@ -339,8 +339,8 @@ function drawViki(t, dt) {
   if (!game.alive) { n = "hurt"; o.rot = -.25 * game.face; }
   else if (game.safe > 1.35 && game.lives < LIVES && sp > 60 && game.t > 2) n = "hurt";
   else if (game.air > 0) { n = "jump"; o.lift = h * 52; o.rot = (.5 - game.air / .62) * .5 * game.face; }
-  else if (sp > 26) { const p = (1 - Math.cos(stride * 2)) / 2; n = (game.bite > 0 ? "eat" : "run") + Math.round(p * (RUN - 1)); o.lift = (1 - p) * 5; o.rot = Math.sin(stride * 2) * .045 * game.face; }
-  else if (game.bite > 0) n = "eat4"; else { n = game.freeze > 0 ? "point" : "stand"; o.sq = 1 + Math.sin(t * 5) * .008; }
+  else if (sp > 26) { const p = (1 - Math.cos(stride * 2)) / 2; n = (game.bite > 0 ? "eat" + game.prey : "run") + Math.round(p * (RUN - 1)); o.lift = (1 - p) * 5; o.rot = Math.sin(stride * 2) * .045 * game.face; }
+  else if (game.bite > 0) n = "eat" + game.prey + 4; else { n = game.freeze > 0 ? "point" : "stand"; o.sq = 1 + Math.sin(t * 5) * .008; }
   put(n, game.x, game.y, o);
   if (sp > 200 && !game.air && Math.random() < dt * 14) parts.push({ c: "#e8d2a0", x: game.x - game.face * 45, y: game.y, vx: -game.vx * .15, vy: -20, size: 4 + Math.random() * 3, life: .4, max: .4 });
 }
