@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES, AIR_TYPES, GROUND_UNITS, GROUND_STATS, spawnGround, groundGap, groundSpeed } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -34,7 +34,7 @@ test("pulsar: enemies get more numerous, tougher and more varied", () => {
   assert.ok(toughness(5) > toughness(1));
   const kinds = level => { const g = createGame(9); g.level = level; for (let i = 0; i < 300; i++) spawn(g); return new Set(g.enemies.map(e => e.type)); };
   assert.deepEqual([...kinds(1)], ["drone"]);
-  assert.equal(kinds(6).size, Object.keys(TYPES).length);
+  assert.equal(kinds(6).size, AIR_TYPES.length);
 });
 
 test("pulsar: after the 20-second wave comes a big monster, and time alone never changes the level", () => {
@@ -50,7 +50,7 @@ test("pulsar: after the 20-second wave comes a big monster, and time alone never
 });
 
 test("pulsar: beating the monster starts the next level, but never gives energy back", () => {
-  const g = createGame(2); g.energy = 1e9;
+  const g = createGame(2); g.energy = 1e9; g.bombCool = 1e9;      // pas de bombe dans ce test
   for (let i = 0; i < 60 * LEVEL_TIME + 5; i++) step(g, DT);
   for (let i = 0; i < 60 * 3; i++) step(g, DT);       // il entre et commence à tirer
   g.energy = 20; g.inv = 99; g.boss.hp = 0.1;
@@ -154,7 +154,7 @@ test("pulsar: catching the shield object surrounds the ship with a bubble that b
 });
 
 test("pulsar: the bubble shrinks, warns, then disappears", () => {
-  const g = createGame(23); g.spawnAcc = -1e9; g.bubble = BUBBLE_TIME;
+  const g = createGame(23); g.spawnAcc = -1e9; g.bombCool = 1e9; g.bubble = BUBBLE_TIME;
   assert.equal(bubbleRadius(g), BUBBLE_R_MAX);
   const seen = []; let prev = bubbleRadius(g);
   for (let i = 0; i < 60 * (BUBBLE_TIME + 0.5); i++) {
@@ -198,12 +198,12 @@ test("pulsar: a fortress lets out more debris, and the bubble stops them", () =>
   assert.equal(g.energy, MAX_ENERGY, "the bubble protects from debris");
 });
 
-test("pulsar: two settings, space or sky, with the very same rules", () => {
+test("pulsar: two settings, space or sky, with the same rules apart from the ground units", () => {
   assert.equal(createGame(1).theme, "space");
   assert.equal(createGame(1, 160, "sky").theme, "sky");
   assert.equal(createGame(1, 160, "jungle").theme, "space", "unknown setting falls back to space");
-  // mêmes ennemis, mêmes tirs, même partie : seul le décor change
-  const run = theme => { const g = createGame(77, 170, theme); for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
+  // mêmes ennemis volants, mêmes tirs, même partie : seuls le décor et les unités au sol du ciel changent
+  const run = theme => { const g = createGame(77, 170, theme); g.groundCool = 1e9; for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
   assert.equal(run("sky"), run("space"));
   // dans le ciel : porte-avions au-dessus de la mer, puis base militaire au-dessus de la terre
   const names = [];
@@ -278,7 +278,7 @@ test("pulsar: after a hit the ship is briefly protected, then can be hit again",
 
 test("pulsar: every kind of enemy shoots, each in its own way", () => {
   const counts = {};
-  for (const type of Object.keys(TYPES)) {
+  for (const type of AIR_TYPES) {
     const g = createGame(10); g.level = 8;
     const e = { id: 1, type, x: 50, y: 30, r: TYPES[type].r };
     enemyFire(g, e); counts[type] = g.shots.length;
@@ -297,6 +297,12 @@ function bot(g) {
   let best = g.x, bestScore = -1e9;
   for (let x = 5; x <= WORLD_W - 5; x += 2.5) {
     let s = -Math.abs(x - g.x) * 0.05;
+    // sortir des zones rouges des bombes, d'autant plus vite que l'explosion approche
+    for (const b of g.bombs) {
+      const inZone = Math.hypot(x - b.x, g.y - b.y) < b.r + 2.5;
+      const crosses = Math.abs(g.y - b.y) < b.r && Math.min(g.x, x) < b.x && b.x < Math.max(g.x, x);   // le chemin traverse la zone
+      if (inZone || crosses) s -= 300 + 300 * b.t / b.fuse;
+    }
     for (const e of g.enemies) {
       const dy = g.y - e.y; if (dy < -8 || dy > 70) continue;
       if (Math.abs(e.x - x) < e.r + 6 + dy * 0.08) s -= 100 / (1 + Math.max(0, dy) * 0.1);
@@ -316,18 +322,18 @@ function bot(g) {
 }
 
 test("pulsar: a simple robot pilot beats several monsters", () => {
-  // Le jeu est difficile : le robot, qui esquive bien, doit battre au moins 2 monstres à chaque partie,
-  // et au moins 3 dans 3 parties sur 5.
-  let three = 0;
+  // Le jeu est difficile, et les bombes le corsent encore : le robot, qui esquive bien, doit battre
+  // au moins 1 monstre à chaque partie, et au moins 10 sur les 5 parties (13 sans les bombes).
+  let total = 0;
   for (const seed of [3, 17, 123, 4567, 98765]) {
     const g = createGame(seed, 170);
     for (let i = 0; i < 60 * 300 && g.alive; i++) { bot(g); step(g, DT); }
-    assert.ok(g.bossesBeaten >= 2, `seed ${seed}: beat ${g.bossesBeaten} monsters`);
-    if (g.bossesBeaten >= 3) three++;
-    assert.ok(g.kills > 150, `seed ${seed}: ${g.kills} kills`);
-    assert.ok(g.enemies.length < 120 && g.bullets.length < 250 && g.shots.length < 400, "old objects are removed");
+    assert.ok(g.bossesBeaten >= 1, `seed ${seed}: beat ${g.bossesBeaten} monsters`);
+    total += g.bossesBeaten;
+    assert.ok(g.kills > 80, `seed ${seed}: ${g.kills} kills`);
+    assert.ok(g.enemies.length < 120 && g.bullets.length < 250 && g.shots.length < 400 && g.bombs.length < 6, "old objects are removed");
   }
-  assert.ok(three >= 3, `the robot beat 3 monsters in ${three} games of 5`);
+  assert.ok(total >= 10, `the robot beat ${total} monsters in 5 games`);
 });
 
 test("pulsar: without moving, the ship does not last forever", () => {
@@ -336,4 +342,79 @@ test("pulsar: without moving, the ship does not last forever", () => {
     for (let i = 0; i < 60 * 90 && g.alive; i++) step(g, DT);
     assert.equal(g.alive, false, `seed ${seed}: survived 90 s without moving`);
   }
+});
+
+test("pulsar: a bomb falls where the ship is, and hurts only if the ship stays in the red zone", () => {
+  // rester dans la zone : l'explosion fait perdre de l'énergie, même juste après un autre coup
+  const g = createGame(5); g.spawnAcc = -1e9; g.bombCool = 1e9;
+  const b = dropBomb(g, g.x, g.y);
+  assert.ok(b.fuse >= 1.3 && b.r >= 10, "the player has time and a visible zone");
+  g.inv = 0.5;
+  const e0 = g.energy, evs = [];
+  for (let i = 0; i < 60 * (b.fuse + 0.1); i++) evs.push(...step(g, DT));
+  assert.equal(g.energy, e0 - DAMAGE.bomb);
+  assert.ok(evs.some(e => e.type === "bomb" && e.hit));
+  // sortir de la zone : aucun dégât
+  const h = createGame(5); h.spawnAcc = -1e9; h.bombCool = 1e9;
+  const c = dropBomb(h, h.x, h.y); move(h, c.r + 6, 0);
+  const e1 = h.energy;
+  for (let i = 0; i < 60 * (c.fuse + 0.1); i++) step(h, DT);
+  assert.equal(h.energy, e1);
+  assert.equal(h.bombs.length, 0, "the bomb is gone after the blast");
+  // la bulle protège
+  const k = createGame(5); k.spawnAcc = -1e9; k.bombCool = 1e9; k.bubble = BUBBLE_TIME;
+  const d = dropBomb(k, k.x, k.y), e2 = k.energy;
+  for (let i = 0; i < 60 * (d.fuse + 0.1); i++) step(k, DT);
+  assert.equal(k.energy, e2);
+});
+
+test("pulsar: bombs come more often, faster and wider at higher levels", () => {
+  assert.ok(bombGap(8) < bombGap(1) && bombFuse(8) < bombFuse(1) && bombRadius(8) > bombRadius(1));
+  assert.ok(bombFuse(30) >= 1.3, "there is always time to get out");
+  // les ennemis pris dans l'explosion sont détruits
+  const g = createGame(9); g.spawnAcc = -1e9; g.bombCool = 1e9;
+  g.x = g.tx = 6;                                                  // le vaisseau tire loin de la bombe
+  const b = dropBomb(g, 60, g.h * 0.6); spawn(g);
+  for (const e of g.enemies) Object.assign(e, { x: 60, y: b.y, vy: 0, vx: 0, stopAt: undefined });
+  const k0 = g.kills;
+  for (let i = 0; i < 60 * (b.fuse + 0.1); i++) step(g, DT);
+  assert.ok(g.kills > k0);
+});
+
+test("pulsar: in the sky, boats at sea, tanks in the desert, bases in the fields and the jungle", () => {
+  assert.deepEqual([1, 2, 3, 4].map(L => GROUND_UNITS[terrain(L)]), ["boat", "base", "base", "tank"]);
+  // elles arrivent pendant la vague, une sorte par paysage, et seulement dans le ciel
+  const units = theme => { const g = createGame(4, 170, theme); g.energy = 1e9; const seen = new Set();
+    for (let L = 1; L <= 4; L++) { g.level = L; g.phase = "wave"; g.phaseT = 0; g.enemies = [];
+      for (let i = 0; i < 60 * 12; i++) { step(g, DT); g.phaseT = 0; for (const e of g.enemies) if (e.type === "ground") seen.add(L + ":" + e.unit); } }
+    return [...seen].sort(); };
+  assert.deepEqual(units("sky"), ["1:boat", "2:base", "3:base", "4:tank"]);
+  assert.deepEqual(units("space"), []);
+  assert.ok(groundGap(8) < groundGap(1), "more ground units at higher levels");
+});
+
+test("pulsar: ground units roll with the landscape, aim at the plane, and can be destroyed", () => {
+  const g = createGame(6, 170, "sky"); g.spawnAcc = -1e9; g.groundCool = 1e9; g.bombCool = 1e9; g.energy = 1e9;
+  g.x = g.tx = 10;                                                 // l'avion à gauche : ses tirs ratent l'unité
+  const e = spawnGround(g, "base"); e.x = 80; e.y = 20; e.cool = 0.01;
+  const y0 = e.y, n0 = g.shots.length;
+  step(g, DT);
+  assert.ok(Math.abs(e.y - y0 - groundSpeed(g.level) * DT) < 1e-9, "moves exactly with the ground");
+  assert.equal(g.shots.length - n0, GROUND_STATS.base.burst, "a base fires two shells");
+  const s = g.shots.at(-1); assert.ok(s.vx < 0 && s.vy > 0, "shells fly towards the plane");
+  // un tank roule de côté
+  const t = spawnGround(g, "tank"); const x0 = t.x; t.y = 30; for (let i = 0; i < 30; i++) step(g, DT);
+  assert.notEqual(t.x, x0);
+  // pas de percussion avec l'avion, qui vole au-dessus
+  const h = createGame(6, 170, "sky"); h.spawnAcc = -1e9; h.groundCool = 1e9; h.bombCool = 1e9;
+  const u = spawnGround(h, "boat"); u.x = h.x; u.y = h.y; u.cool = 99; const en = h.energy;
+  step(h, DT); assert.equal(h.energy, en);
+  // nos tirs la détruisent, et elle quitte l'écran par le bas sans exploser
+  const k = createGame(6, 170, "sky"); k.spawnAcc = -1e9; k.groundCool = 1e9; k.bombCool = 1e9; k.energy = 1e9;
+  const v = spawnGround(k, "boat"); v.x = k.x; v.y = k.y - 40; v.cool = 99; const kills = k.kills;
+  for (let i = 0; i < 60 * 3 && !v.dead; i++) step(k, DT);
+  assert.ok(v.dead && k.kills === kills + 1);
+  const w = spawnGround(k, "boat"); w.x = 90; w.y = k.h - 3; w.cool = 99; const esc = k.escaped;
+  for (let i = 0; i < 60 * 3; i++) step(k, DT);
+  assert.equal(k.escaped, esc); assert.ok(!k.enemies.includes(w));
 });
