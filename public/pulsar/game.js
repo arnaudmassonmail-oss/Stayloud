@@ -91,13 +91,19 @@ export const BOSS_NAMES = ["La Ruche", "Le Crabe-roi", "L'Œil", "La Citadelle"]
 // Deux décors au choix, avec les mêmes règles : l'espace (vaisseau contre monstres) ou le ciel
 // (avion de chasse contre avions et hélicoptères, au-dessus de la mer ou de la terre).
 export const THEMES = ["space", "sky"];
-// Dans le ciel : les niveaux impairs se jouent au-dessus de la mer et finissent par un porte-avions,
-// les niveaux pairs au-dessus de la terre et finissent par une base militaire.
+// Quatre décors par thème, qui changent à chaque niveau (puis le cycle recommence).
+// Dans le ciel, chaque décor a sa cible de fin de niveau.
 export const SKY_BOSSES = [
   { name: "Le Porte-avions", terrain: "sea" },
   { name: "La Base militaire", terrain: "land" },
+  { name: "Le Camp de la jungle", terrain: "jungle" },
+  { name: "La Base du désert", terrain: "desert" },
 ];
-export const terrain = level => SKY_BOSSES[(Math.max(1, level) - 1) % 2].terrain;
+export const SPACE_SCENES = ["fire", "planet", "pillars", "blackhole"];
+export const terrain = level => SKY_BOSSES[(Math.max(1, level) - 1) % SKY_BOSSES.length].terrain;
+export const spaceScene = level => SPACE_SCENES[(Math.max(1, level) - 1) % SPACE_SCENES.length];
+// Le décor d'un niveau, quel que soit le thème.
+export const scenery = (theme, level) => theme === "sky" ? terrain(level) : spaceScene(level);
 // Dégâts par seconde de notre arme si tous les tirs touchent.
 export const weaponDps = level => { const w = weapon(level); return w.streams * w.dmg * w.rate; };
 // Vie du monstre : environ 12 secondes de tir parfait (dans les faits 18 à 25 s, on ne touche pas toujours).

@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, terrain, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -216,9 +216,16 @@ test("pulsar: two settings, space or sky, with the very same rules", () => {
       g.phase = "wave"; g.phaseT = 0;
     }
   }
-  assert.deepEqual(names, [BOSS_NAMES[0], BOSS_NAMES[1], BOSS_NAMES[2], "Le Porte-avions", "La Base militaire", "Le Porte-avions"]);
-  assert.equal(terrain(1), "sea"); assert.equal(terrain(2), "land"); assert.equal(terrain(3), "sea");
-  assert.equal(SKY_BOSSES[0].terrain, "sea"); assert.equal(SKY_BOSSES[1].terrain, "land");
+  assert.deepEqual(names, [BOSS_NAMES[0], BOSS_NAMES[1], BOSS_NAMES[2], "Le Porte-avions", "La Base militaire", "Le Camp de la jungle"]);
+});
+
+test("pulsar: at least four sceneries per setting, changing with each level", () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(terrain), ["sea", "land", "jungle", "desert", "sea"]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(spaceScene), ["fire", "planet", "pillars", "blackhole", "fire"]);
+  assert.ok(SKY_BOSSES.length >= 4 && SPACE_SCENES.length >= 4);
+  assert.equal(new Set(SKY_BOSSES.map(b => b.terrain)).size, SKY_BOSSES.length, "one target per sky scenery");
+  assert.equal(scenery("sky", 3), "jungle"); assert.equal(scenery("space", 2), "planet");
+  assert.equal(SKY_BOSSES.find(b => b.terrain === "desert").name, "La Base du désert");
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {
