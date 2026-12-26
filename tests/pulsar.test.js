@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, toggleMode, shieldWeapon, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, toggleMode, shieldWeapon, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -110,6 +110,47 @@ test("pulsar: shield shots destroy enemy shots but never hurt enemies", () => {
   for (let i = 0; i < 10; i++) step(g, DT);
   assert.ok(g.shots.length >= 1);
   assert.ok(shieldWeapon(9).pierce > shieldWeapon(1).pierce);
+});
+
+test("pulsar: a shield object sometimes comes with enemy shots, never too often", () => {
+  const g = createGame(21); g.energy = 1e9;
+  const drops = [];
+  for (let i = 0; i < 60 * 120; i++) for (const e of step(g, DT)) if (e.type === "pickup-drop") drops.push(g.t);
+  assert.ok(drops.length >= 3, `${drops.length} shield objects in 2 minutes`);
+  for (let i = 1; i < drops.length; i++) assert.ok(drops[i] - drops[i - 1] >= PICKUP_GAP - 1e-6, "at least 12 s apart");
+});
+
+test("pulsar: catching the shield object surrounds the ship with a bubble that blocks everything", () => {
+  const g = createGame(22); g.spawnAcc = -1e9; g.pickupCool = 0; g.energy = 70;
+  g.rand = () => 0;                                          // l'objet part à coup sûr
+  assert.ok(maybeDropPickup(g, g.x, g.y - 3, 0, 1, 0.05));
+  assert.equal(maybeDropPickup(g, g.x, g.y - 3, 0, 1, 1), false, "only one object at a time");
+  const ev = step(g, DT).map(e => e.type);
+  assert.ok(ev.includes("bubble")); assert.equal(g.bubble > BUBBLE_TIME - 0.1, true);
+  assert.equal(g.energy, 70, "the bubble gives no energy");
+  // tirs, petits ennemis, forteresse : rien ne fait mal pendant la bulle
+  for (let i = 0; i < 8; i++) g.shots.push({ x: g.x + Math.cos(i) * 6, y: g.y + Math.sin(i) * 6, vx: 0, vy: 0, r: 1.7 });
+  g.enemies.push({ id: 99, type: "drone", x: g.x + 2, y: g.y, x0: g.x, r: 4, hp: 5, max: 5, age: 0, vy: 0, cool: 99, flash: 0 });
+  g.enemies.push({ id: 98, type: "tank", x: g.x - 1, y: g.y, x0: g.x, r: 8.5, hp: 50, max: 50, age: 0, vy: 0, cool: 99, flash: 0 });
+  for (let i = 0; i < 30; i++) step(g, DT);
+  assert.equal(g.energy, 70); assert.equal(g.shots.length, 0);
+  assert.ok(!g.enemies.some(e => e.id === 99), "the small enemy is crushed");
+  assert.equal(g.bubbles, 1);
+});
+
+test("pulsar: the bubble shrinks, warns, then disappears", () => {
+  const g = createGame(23); g.spawnAcc = -1e9; g.bubble = BUBBLE_TIME;
+  assert.equal(bubbleRadius(g), BUBBLE_R_MAX);
+  const seen = []; let prev = bubbleRadius(g);
+  for (let i = 0; i < 60 * (BUBBLE_TIME + 0.5); i++) {
+    seen.push(...step(g, DT).map(e => e.type));
+    assert.ok(bubbleRadius(g) <= prev); prev = bubbleRadius(g);
+    if (g.bubble > 0) assert.ok(bubbleRadius(g) >= BUBBLE_R_MIN);
+  }
+  assert.ok(seen.includes("bubble-warn") && seen.includes("bubble-end"));
+  assert.equal(g.bubble, 0); assert.equal(bubbleRadius(g), 0);
+  g.inv = 0; g.shots.push({ x: g.x, y: g.y, vx: 0, vy: 0, r: 1.7 }); step(g, DT);
+  assert.equal(g.energy, 100 - 10, "after the bubble, shots hurt again");
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {

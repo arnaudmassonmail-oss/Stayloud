@@ -7,6 +7,8 @@
 // suivant : nos tirs grossissent et se multiplient, les ennemis arrivent plus nombreux et tirent plus souvent.
 // Deux types de tir, qu'on choisit avec un bouton : « attaque » détruit les ennemis,
 // « bouclier » détruit les tirs ennemis mais ne fait aucun dégât aux ennemis.
+// De temps en temps, un objet bouclier arrive au milieu des tirs ennemis : l'attraper entoure le
+// vaisseau d'une bulle qui arrête tout pendant quelques secondes, en rétrécissant jusqu'à disparaître.
 
 export const WORLD_W = 100;
 export const SHIP_R = 3.2, SHIP_SPEED = 135;
@@ -15,6 +17,12 @@ export const FIRE_RATE = 7;               // tirs par seconde
 export const LEVEL_TIME = 20;             // durée de la vague avant le gros monstre (s)
 export const REST_TIME = 2.5;             // répit après la victoire sur le monstre (s)
 export const MAX_ENERGY = 100;
+// Bulle protectrice : durée, rayon au début et à la fin, et rareté de l'objet qui la donne.
+export const BUBBLE_TIME = 6, BUBBLE_R_MAX = 10, BUBBLE_R_MIN = 5, BUBBLE_WARN = 2;
+export const PICKUP_GAP = 12;             // au moins 12 s entre deux objets
+export const PICKUP_CHANCE = { enemy: 0.05, boss: 0.3 };
+export const PICKUP_R = 2.6;
+export const bubbleRadius = g => g.bubble > 0 ? BUBBLE_R_MIN + (BUBBLE_R_MAX - BUBBLE_R_MIN) * g.bubble / BUBBLE_TIME : 0;
 export const DAMAGE = { shot: 10, ram: 20, ramTank: 35, ramBoss: 35 };
 export const INVINCIBLE = 0.45;           // après un coup, pour ne pas tout perdre d'un seul paquet de tirs
 
@@ -75,7 +83,7 @@ export function createGame(seed = Date.now(), h = 160) {
   return {
     seed, rand: rng(seed), h, t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
     energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "attack", parried: 0,
-    phase: "wave", phaseT: 0, boss: null,
+    phase: "wave", phaseT: 0, boss: null, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
 }
@@ -89,6 +97,16 @@ function startBoss(g) {
 }
 
 function bossShot(g, x, y, angle, speed, r = 2) { g.shots.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r }); }
+
+// Parfois, un objet bouclier part avec une salve, un peu plus lent que les tirs qui l'entourent.
+export function maybeDropPickup(g, x, y, vx, vy, chance) {
+  if (g.bubble > 0 || g.pickups.length || g.pickupCool > 0 || g.rand() >= chance) return false;
+  const v = Math.hypot(vx, vy) || 1, speed = Math.min(40, v * 0.75);
+  g.pickups.push({ id: ++g.id, x, y, vx: vx / v * speed, vy: Math.max(12, vy / v * speed), r: PICKUP_R });
+  g.pickupCool = PICKUP_GAP;
+  g.events.push({ type: "pickup-drop", x, y });
+  return true;
+}
 
 function updateBoss(g, dt) {
   const b = g.boss, L = g.level;
@@ -119,6 +137,7 @@ function updateBoss(g, dt) {
     const n = 14 + Math.min(10, L), off = g.rand() * Math.PI;
     for (let i = 0; i < n; i++) bossShot(g, b.x, b.y, off + i / n * Math.PI * 2, v * 0.65, 2.1);
   } else if (p === "spiral") { b.spiral = 1.4; b.cool = 2.2; }
+  if (p !== "spiral") maybeDropPickup(g, b.x, b.y + 8, Math.cos(aim), Math.sin(aim), PICKUP_CHANCE.boss);
   g.events.push({ type: "enemy-shot", kind: "boss" });
 }
 
@@ -207,6 +226,7 @@ export function enemyFire(g, e) {
   else if (p === "aim") enemyShot(g, e, aim, v);
   else if (p === "spread") for (const d of [-0.28, 0, 0.28]) enemyShot(g, e, aim + d, v * 0.95);
   else if (p === "ring") { const n = g.level >= 8 ? 12 : 8, off = g.rand() * Math.PI; for (let i = 0; i < n; i++) enemyShot(g, e, off + i / n * Math.PI * 2, v * 0.7, 2.1); }
+  maybeDropPickup(g, e.x, e.y + e.r * 0.6, Math.cos(p === "down" ? down : aim), Math.sin(p === "down" ? down : aim), PICKUP_CHANCE.enemy);
   g.events.push({ type: "enemy-shot", kind: e.type });
 }
 
@@ -225,6 +245,13 @@ export function step(g, dt) {
   dt = Math.min(dt, 0.05);
   if (!(dt > 0)) return [];
   g.t += dt; g.inv = Math.max(0, g.inv - dt);
+  g.pickupCool = Math.max(0, g.pickupCool - dt);
+  if (g.bubble > 0) {
+    const before = g.bubble;
+    g.bubble = Math.max(0, g.bubble - dt);
+    if (before > BUBBLE_WARN && g.bubble <= BUBBLE_WARN) g.events.push({ type: "bubble-warn" });
+    if (g.bubble === 0) g.events.push({ type: "bubble-end" });
+  }
 
   // Vague, puis gros monstre, puis court répit.
   g.phaseT += dt;
@@ -248,6 +275,7 @@ export function step(g, dt) {
 
   for (const b of g.bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
   for (const s of g.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
+  for (const p of g.pickups) { p.x += p.vx * dt; p.y += p.vy * dt; }
 
   const boost = fireBoost(g.level);
   for (const e of g.enemies) {
@@ -291,13 +319,27 @@ export function step(g, dt) {
       if (g.boss.hp <= 0) bossDown(g); else g.events.push({ type: "hit", x: b.x, y: b.y });
     }
   }
+  // Objet bouclier attrapé : la bulle repart pour toute sa durée.
+  for (const p of g.pickups) if (!p.taken && near(p, g, p.r + SHIP_R + 1)) {
+    p.taken = true; g.bubble = BUBBLE_TIME; g.bubbles++;
+    g.events.push({ type: "bubble", x: p.x, y: p.y });
+  }
+  // La bulle arrête les tirs ennemis et écrase les petits ennemis qui la touchent.
+  if (g.bubble > 0) {
+    const R = bubbleRadius(g);
+    for (const s of g.shots) if (!s.dead && near(s, g, R + s.r)) { s.dead = true; g.parried++; g.events.push({ type: "parry", x: s.x, y: s.y, bubble: true }); }
+    for (const e of g.enemies) if (!e.dead && e.type !== "tank" && near(e, g, R + e.r)) {
+      e.dead = true; g.kills++; g.score += TYPES[e.type].pts * g.level;
+      g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r });
+    }
+  }
   // Collisions avec les ennemis : l'ennemi explose (sauf la forteresse), on perd de l'énergie.
-  for (const e of g.enemies) if (!e.dead && near(e, g, e.r + SHIP_R * 0.8)) {
+  if (g.bubble <= 0) for (const e of g.enemies) if (!e.dead && near(e, g, e.r + SHIP_R * 0.8)) {
     const tank = e.type === "tank";
     if (hurt(g, tank ? DAMAGE.ramTank : DAMAGE.ram, e.x, e.y) && !tank) { e.dead = true; g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r, rammed: true }); }
     if (!g.alive) break;
   }
-  if (g.alive && g.boss && near(g.boss, g, g.boss.r + SHIP_R * 0.8)) hurt(g, DAMAGE.ramBoss, g.x, g.y);
+  if (g.alive && g.bubble <= 0 && g.boss && near(g.boss, g, g.boss.r + SHIP_R * 0.8)) hurt(g, DAMAGE.ramBoss, g.x, g.y);
   // Tirs ennemis : seule la petite zone d'impact compte, pour pouvoir se faufiler.
   if (g.alive) for (const s of g.shots) if (!s.dead && near(s, g, s.r + HIT_R)) {
     s.dead = true; hurt(g, DAMAGE.shot, s.x, s.y); if (!g.alive) break;
@@ -306,6 +348,7 @@ export function step(g, dt) {
   const inside = o => o.y > -30 && o.y < g.h + 15 && o.x > -15 && o.x < WORLD_W + 15;
   g.bullets = g.bullets.filter(b => !b.dead && inside(b));
   g.shots = g.shots.filter(s => !s.dead && inside(s));
+  g.pickups = g.pickups.filter(p => !p.taken && inside(p));
   g.enemies = g.enemies.filter(e => !e.dead && e.y < g.h + 15);
   const ev = g.events; g.events = [];
   return ev;

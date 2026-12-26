@@ -82,6 +82,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
     <li>👾 <b>Les ennemis</b> arrivent en masse et vous tirent dessus</li>
     <li>🔋 <b>Esquivez</b> : chaque tir reçu vide votre énergie</li>
     <li>🛡️ <b>Le bouton à droite</b> passe en bouclier : vos tirs détruisent les leurs, mais ne tuent plus personne</li>
+    <li>🔵 <b>Attrapez l'orbe bleue</b> cachée parmi leurs tirs : une bulle vous protège quelques secondes</li>
     <li>👹 <b>Un gros monstre</b> à la fin de chaque niveau. L'énergie ne revient jamais !</li>
   </ul>
   <div class="rec" id="menuBest"></div>
@@ -108,7 +109,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 </div>
 
 <script type="module">
-import { createGame, step, move, toggleMode, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -273,7 +274,16 @@ function handle(events) {
       noise(big ? 0.6 : 0.18, big ? 0.35 : 0.12, big ? 700 : 2200);
       if (big) shake = Math.max(shake, 0.45);
       updateHud();
-    } else if (e.type === "parry") {
+    } else if (e.type === "bubble") {
+      burst(X(game.x), Y(game.y), ["#6ab8ff", "#ffffff", "#4cf2ff"], 40, 240, 0.7, 3);
+      pops.push({ x: X(game.x), y: Y(game.y) - 40, t: 0, txt: "BULLE !", c: "#8fd0ff" });
+      [660, 880, 1320].forEach((f, i) => beep(f, 0.12, "sine", 0.08, 200, i * 0.06));
+      if (navigator.vibrate) navigator.vibrate(40);
+    } else if (e.type === "bubble-warn") { beep(700, 0.08, "sine", 0.05, 0); beep(700, 0.08, "sine", 0.05, 0, 0.15); }
+    else if (e.type === "bubble-end") {
+      burst(X(game.x), Y(game.y), ["#6ab8ff", "#ffffff"], 18, 160, 0.4, 2.5); beep(600, 0.2, "sine", 0.06, -400);
+    } else if (e.type === "pickup-drop") beep(1100, 0.1, "sine", 0.04, 400);
+    else if (e.type === "parry") {
       parts.push({ x: X(e.x), y: Y(e.y), vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60, life: 0.25, max: 0.25, color: "#b9ffd0", r: 3.5 });
       parrySound = true;
     } else if (e.type === "hit") { if (Math.random() < 0.4) parts.push({ x: X(e.x), y: Y(e.y), vx: 0, vy: -20, life: 0.12, max: 0.12, color: "#fff", r: 3 }); }
@@ -434,9 +444,29 @@ function drawGame(t) {
     ctx.fillStyle = "#ff3b3b"; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S * 1.2, 0, 7); ctx.fill();
     ctx.fillStyle = "#ffd0d0"; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S * 0.5, 0, 7); ctx.fill();
   }
+  for (const p of game.pickups) {                                  // objet bouclier : orbe bleue qui pulse
+    const x = X(p.x), y = Y(p.y), r = p.r * S * (1.25 + 0.15 * Math.sin(t * 10));
+    ctx.shadowColor = "#6ab8ff"; ctx.shadowBlur = 22;
+    const gr = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+    gr.addColorStop(0, "#ffffff"); gr.addColorStop(0.45, "#8fd0ff"); gr.addColorStop(1, "#2f6bff");
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.55, t * 4, t * 4 + 4.2); ctx.stroke();
+  }
   ctx.shadowBlur = 0;
   if (game.alive) {
     drawShip(X(game.x), Y(game.y), t, game.inv > 0);
+    if (game.bubble > 0) {                                         // bulle : rétrécit, puis clignote avant de disparaître
+      const warn = game.bubble <= BUBBLE_WARN, on = !warn || Math.sin(t * (game.bubble < 0.8 ? 40 : 22)) > -0.2;
+      if (on) {
+        const R = bubbleRadius(game) * S, x = X(game.x), y = Y(game.y);
+        ctx.shadowColor = "#6ab8ff"; ctx.shadowBlur = 18;
+        ctx.fillStyle = warn ? "rgba(106,184,255,.10)" : "rgba(106,184,255,.18)"; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
+        ctx.strokeStyle = warn ? "#ffffff" : "#8fd0ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, R * 0.82, t * 2, t * 2 + 1.4); ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+    }
     // le point lumineux : seule cette zone compte pour les tirs ennemis
     ctx.fillStyle = "#ffffff"; ctx.shadowColor = "#ff4fa3"; ctx.shadowBlur = 10;
     ctx.beginPath(); ctx.arc(X(game.x), Y(game.y), Math.max(2.5, HIT_R * S * 0.8), 0, 7); ctx.fill(); ctx.shadowBlur = 0;
