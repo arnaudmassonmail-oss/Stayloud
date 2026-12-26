@@ -54,7 +54,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:28px;line-height:1;touch-action:none;
   background:rgba(76,242,255,.18);border:2px solid var(--cyan);box-shadow:0 0 18px rgba(76,242,255,.45);color:var(--text)}
 .modebtn small{font-size:11px;font-weight:900;letter-spacing:.04em}
-.modebtn.shield{background:rgba(93,255,143,.2);border-color:#5dff8f;box-shadow:0 0 22px rgba(93,255,143,.6)}
+.modebtn.spread{background:rgba(255,154,60,.2);border-color:#ff9a3c;box-shadow:0 0 22px rgba(255,154,60,.6)}
 .modebtn:active{transform:translateY(-50%) scale(.94)}
 .hint{position:fixed;left:0;right:0;bottom:calc(30px + var(--sb));text-align:center;font-weight:700;font-size:15px;color:var(--muted);pointer-events:none;transition:opacity .6s}
 .small{color:var(--muted);font-size:13px;margin-top:22px}
@@ -70,20 +70,19 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 <div class="energy" id="energy" hidden><div class="bar"><i id="energyFill"></i></div><small id="energyTxt">NIVEAU 1 · ÉNERGIE 100</small></div>
 <div class="boss" id="bossBox" hidden><small id="bossName"></small><div class="bar"><i id="bossFill"></i></div></div>
 <div class="banner" id="banner"><b id="bannerT"></b><span id="bannerS"></span></div>
-<button class="modebtn" id="modeBtn" hidden aria-label="Changer de tir"><span id="modeIcon">💥</span><small id="modeTxt">ATTAQUE</small></button>
-<div class="hint" id="hint" hidden>👆 Glissez pour piloter · bouton à droite : bouclier</div>
+<button class="modebtn" id="modeBtn" hidden aria-label="Changer de tir"><span id="modeIcon">🎯</span><small id="modeTxt">CONCENTRÉ</small></button>
+<div class="hint" id="hint" hidden>👆 Glissez pour piloter · bouton : changer de tir</div>
 
 <div class="over" id="menu">
   <h1>PULSAR</h1>
   <p class="sub">Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.</p>
   <ul class="how">
-    <li>👆 <b>Glissez</b> le doigt pour piloter</li>
-    <li>💥 <b>Vos tirs</b> grossissent à chaque niveau</li>
-    <li>👾 <b>Les ennemis</b> arrivent en masse et vous tirent dessus</li>
-    <li>🔋 <b>Esquivez</b> : chaque tir reçu vide votre énergie</li>
-    <li>🛡️ <b>Le bouton à droite</b> passe en bouclier : vos tirs détruisent les leurs, mais ne tuent plus personne</li>
-    <li>🔵 <b>Attrapez l'orbe bleue</b> cachée parmi leurs tirs : une bulle vous protège quelques secondes</li>
-    <li>👹 <b>Un gros monstre</b> à la fin de chaque niveau. L'énergie ne revient jamais !</li>
+    <li>👆 <b>Glissez</b> pour piloter et esquiver leurs tirs</li>
+    <li>🔋 <b>L'énergie</b> ne revient jamais !</li>
+    <li>🎯 <b>Concentré</b> : plus puissant à chaque niveau</li>
+    <li>✨ <b>Éventail</b> : plus rapide, vers les côtés</li>
+    <li>🔵 <b>L'orbe bleue</b> : une bulle protectrice</li>
+    <li>👹 <b>Un gros monstre</b> à chaque fin de niveau</li>
   </ul>
   <div class="rec" id="menuBest"></div>
   <button class="btn" id="playBtn">▶ Décoller</button>
@@ -179,13 +178,13 @@ function start() {
   showBanner("NIVEAU 1", weapon(1).name);
 }
 function showMode() {
-  const sh = game && game.mode === "shield";
-  $("modeBtn").classList.toggle("shield", sh);
-  $("modeIcon").textContent = sh ? "🛡️" : "💥"; $("modeTxt").textContent = sh ? "BOUCLIER" : "ATTAQUE";
+  const sp = game && game.mode === "spread";
+  $("modeBtn").classList.toggle("spread", sp);
+  $("modeIcon").textContent = sp ? "✨" : "🎯"; $("modeTxt").textContent = sp ? "ÉVENTAIL" : "CONCENTRÉ";
 }
 function switchMode() {
   if (mode !== "play" || !toggleMode(game)) return;
-  showMode(); beep(game.mode === "shield" ? 520 : 760, 0.08, "triangle", 0.07, game.mode === "shield" ? -200 : 300);
+  showMode(); beep(game.mode === "spread" ? 900 : 560, 0.08, "triangle", 0.07, game.mode === "spread" ? 400 : -150);
 }
 function updateHud() {
   $("score").textContent = game.score.toLocaleString("fr-FR");
@@ -212,7 +211,7 @@ function gameOver() {
     $("endScore").textContent = s.toLocaleString("fr-FR");
     $("endRec").textContent = rec && s > 0 ? "★ Nouveau record ★" : "";
     const m = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
-    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres" : "monstre"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.parried}</b>tirs bloqués</div><div><b>${m}:${sec}</b>temps</div>`;
+    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres" : "monstre"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.bubbles}</b>${game.bubbles > 1 ? "bulles" : "bulle"}</div><div><b>${m}:${sec}</b>temps</div>`;
     $("endInfo").textContent = rec ? (best ? "Ancien record : " + best.toLocaleString("fr-FR") : "") : "Record : " + best.toLocaleString("fr-FR");
     $("shareBtn").hidden = !navigator.share;
   }, 1100);
@@ -309,7 +308,7 @@ function handle(events) {
       shake = 1.2; noise(1.4, 0.5, 600); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 200]);
       pops.push({ x, y: y + 20, t: 0, txt: "+" + (500 * (game.level - 1)).toLocaleString("fr-FR"), c: "#ffd23f" });
     } else if (e.type === "level") {
-      const what = e.newWeapon ? e.weapon + " !" : "Tirs plus gros !";
+      const what = (e.newWeapon ? e.weapon + " ! " : "") + "Concentré + fort · Éventail + rapide";
       showBanner("NIVEAU " + e.level, what, false, 2.4);
       [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.12, "triangle", 0.09, 0, i * 0.08));
       updateHud();
@@ -431,9 +430,11 @@ function drawGame(t) {
   ctx.shadowColor = bc; ctx.shadowBlur = 10;
   for (const b of game.bullets) {                                  // tirs du joueur : capsules lumineuses
     const r = b.r * S;
-    if (b.shield) {                                                // tirs bouclier : anneaux verts
-      ctx.shadowColor = "#5dff8f"; ctx.strokeStyle = "#5dff8f"; ctx.lineWidth = Math.max(2, r * 0.28); ctx.fillStyle = "rgba(93,255,143,.18)";
-      ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), r, 0, 7); ctx.fill(); ctx.stroke(); ctx.shadowColor = bc; continue;
+    if (b.kind === "spread") {                                     // éventail : petites flèches orange, très nombreuses
+      ctx.shadowColor = "#ff9a3c"; ctx.fillStyle = "#ffb347";
+      ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.55, r * 1.9, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff4d6"; ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.25, r * 1.1, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
+      ctx.shadowColor = bc; continue;
     }
     ctx.fillStyle = bc;
     ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.75, r * 1.7, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
