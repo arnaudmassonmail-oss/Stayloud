@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, terrain, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -196,6 +196,29 @@ test("pulsar: a fortress lets out more debris, and the bubble stops them", () =>
   escape(g, { type: "tank", x: g.x, y: g.h, r: 8.5 });
   for (let i = 0; i < 60; i++) step(g, DT);
   assert.equal(g.energy, MAX_ENERGY, "the bubble protects from debris");
+});
+
+test("pulsar: two settings, space or sky, with the very same rules", () => {
+  assert.equal(createGame(1).theme, "space");
+  assert.equal(createGame(1, 160, "sky").theme, "sky");
+  assert.equal(createGame(1, 160, "jungle").theme, "space", "unknown setting falls back to space");
+  // mêmes ennemis, mêmes tirs, même partie : seul le décor change
+  const run = theme => { const g = createGame(77, 170, theme); for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
+  assert.equal(run("sky"), run("space"));
+  // dans le ciel : porte-avions au-dessus de la mer, puis base militaire au-dessus de la terre
+  const names = [];
+  for (const theme of ["space", "sky"]) {
+    const g = createGame(5, 170, theme); g.energy = 1e9; g.spawnAcc = -1e9;
+    for (let L = 1; L <= 3; L++) {
+      g.phaseT = LEVEL_TIME; step(g, DT);
+      names.push(g.boss.name); g.boss.hp = 0.001; g.boss.y = 46;
+      for (let i = 0; i < 120 && g.boss; i++) { move(g, g.boss.x - g.tx, 0); step(g, DT); }
+      g.phase = "wave"; g.phaseT = 0;
+    }
+  }
+  assert.deepEqual(names, [BOSS_NAMES[0], BOSS_NAMES[1], BOSS_NAMES[2], "Le Porte-avions", "La Base militaire", "Le Porte-avions"]);
+  assert.equal(terrain(1), "sea"); assert.equal(terrain(2), "land"); assert.equal(terrain(3), "sea");
+  assert.equal(SKY_BOSSES[0].terrain, "sea"); assert.equal(SKY_BOSSES[1].terrain, "land");
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {

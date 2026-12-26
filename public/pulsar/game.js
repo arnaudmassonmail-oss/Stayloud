@@ -88,6 +88,16 @@ export const TYPES = {
 // ---------- Le gros monstre de fin de niveau ----------
 export const BOSS_Y = 46;                 // hauteur où le monstre s'installe
 export const BOSS_NAMES = ["La Ruche", "Le Crabe-roi", "L'Œil", "La Citadelle"];
+// Deux décors au choix, avec les mêmes règles : l'espace (vaisseau contre monstres) ou le ciel
+// (avion de chasse contre avions et hélicoptères, au-dessus de la mer ou de la terre).
+export const THEMES = ["space", "sky"];
+// Dans le ciel : les niveaux impairs se jouent au-dessus de la mer et finissent par un porte-avions,
+// les niveaux pairs au-dessus de la terre et finissent par une base militaire.
+export const SKY_BOSSES = [
+  { name: "Le Porte-avions", terrain: "sea" },
+  { name: "La Base militaire", terrain: "land" },
+];
+export const terrain = level => SKY_BOSSES[(Math.max(1, level) - 1) % 2].terrain;
 // Dégâts par seconde de notre arme si tous les tirs touchent.
 export const weaponDps = level => { const w = weapon(level); return w.streams * w.dmg * w.rate; };
 // Vie du monstre : environ 12 secondes de tir parfait (dans les faits 18 à 25 s, on ne touche pas toujours).
@@ -100,9 +110,9 @@ export function bossPatterns(level) {
   return p;
 }
 
-export function createGame(seed = Date.now(), h = 160) {
+export function createGame(seed = Date.now(), h = 160, theme = "space") {
   return {
-    seed, rand: rng(seed), h, t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
+    seed, rand: rng(seed), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
     energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
     phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
@@ -112,7 +122,8 @@ export function createGame(seed = Date.now(), h = 160) {
 function startBoss(g) {
   const L = g.level, hp = bossHp(L);
   g.phase = "boss"; g.phaseT = 0;
-  g.boss = { variant: (L - 1) % BOSS_NAMES.length, name: BOSS_NAMES[(L - 1) % BOSS_NAMES.length], x: WORLD_W / 2, y: -20, r: 13, hp, max: hp,
+  const sky = g.theme === "sky", variant = (L - 1) % (sky ? SKY_BOSSES.length : BOSS_NAMES.length);
+  g.boss = { variant, name: sky ? SKY_BOSSES[variant].name : BOSS_NAMES[variant], x: WORLD_W / 2, y: -20, r: 13, hp, max: hp,
     age: 0, swing: 0, cool: 2.2, next: 0, spiral: 0, spiralAcc: 0, spiralAng: 0, flash: 0 };
   g.events.push({ type: "boss", level: L, name: g.boss.name });
 }
