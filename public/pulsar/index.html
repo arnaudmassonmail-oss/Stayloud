@@ -163,39 +163,45 @@ function noise(dur = 0.3, vol = 0.2, freq = 1200) {
   f.type = "lowpass"; f.frequency.value = freq; s.buffer = b; g.gain.value = vol;
   s.connect(f).connect(g).connect(a.destination); s.start();
 }
-// Explosion : un « boum » grave qui descend, un grondement qui s'assourdit, et des crépitements de débris.
-// size : 1 pour un petit ennemi, jusqu'à 3 pour un gros. Dans l'espace, un petit « zap » électronique en plus ;
-// dans le ciel, une explosion plus grave et plus sourde.
-let noiseBuf = null, lastBoom = 0;
+// Explosion « boom » : un grave profond, légèrement saturé pour qu'il s'entende même sur le petit
+// haut-parleur d'un téléphone (la saturation crée des harmoniques entre 150 et 500 Hz que l'oreille
+// entend comme un grave), un grondement sourd filtré bas, et une longue queue qui résonne.
+// Pas d'aigu : c'est l'aigu court qui donnait l'impression d'un ballon qui éclate.
+// size : 1 pour un petit ennemi, jusqu'à 3 pour un gros. Le ciel est un peu plus sourd que l'espace.
+let noiseBuf = null, lastBoom = 0, shaper = null;
 function whiteNoise(a) {
-  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate * 3, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   return noiseBuf;
 }
-function rumble(a, t, dur, vol, f0, f1) {                        // souffle filtré dont l'aigu s'éteint
+function drive(a) {                                               // saturation douce (tanh)
+  if (!shaper) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 4) / Math.tanh(4); } shaper = c; }
+  const w = a.createWaveShaper(); w.curve = shaper; w.oversample = "2x"; return w;
+}
+function rumble(a, t, dur, vol, f0, f1, attack = 0.02) {          // grondement : bruit filtré bas qui s'assourdit
   const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-  s.buffer = whiteNoise(a); f.type = "lowpass"; f.Q.value = 0.8;
+  s.buffer = whiteNoise(a); f.type = "lowpass"; f.Q.value = 1.1;
   f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f).connect(g).connect(a.destination); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(a.destination); s.start(t, Math.random() * 2); s.stop(t + dur + 0.05);
 }
 function explode(size = 1, theme = "space") {
   if (!store.sound) return; const a = audio(); if (!a) return;
   const now = a.currentTime;
-  if (now - lastBoom < 0.06 && size < 2) return;                 // plusieurs à la fois : une seule explosion
+  if (now - lastBoom < 0.07 && size < 2) return;                 // plusieurs à la fois : une seule explosion
   lastBoom = now;
-  const sky = theme === "sky", k = Math.min(3, size), t = now, V = 0.5;   // V : volume général des explosions
-  const dur = (sky ? 0.42 : 0.34) * (0.8 + 0.45 * k);
-  // boum grave
-  const o = a.createOscillator(), g = a.createGain();
-  o.type = "triangle"; o.frequency.setValueAtTime((sky ? 190 : 240) - k * 15, t); o.frequency.exponentialRampToValueAtTime(sky ? 32 : 40, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.13 + 0.05 * k) * V, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
-  // grondement
-  rumble(a, t, dur * 1.1, (0.3 + 0.12 * k) * V, sky ? 3200 : 4500, sky ? 160 : 220);   // assez de médium pour un haut-parleur de téléphone
-  // zap électronique dans l'espace
-  if (!sky) beep(900, 0.07, "square", 0.025, -700);
-  // crépitements de débris pour les gros
-  if (k >= 2) for (let i = 0; i < 3 + k * 2; i++) rumble(a, t + 0.06 + Math.random() * dur * 0.8, 0.04, 0.05 * V * 1.6, 4000, 1500);
+  const sky = theme === "sky", k = Math.min(3, size), t = now, V = 0.55;   // V : volume général des explosions
+  const dur = 0.55 + 0.25 * k;                                     // 0,8 s pour un petit, 1,3 s pour un gros
+  // le boom : grave profond saturé, puis filtré pour ne garder que le bas
+  const o = a.createOscillator(), pre = a.createGain(), sh = drive(a), lp = a.createBiquadFilter(), g = a.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(95 - k * 8, t); o.frequency.exponentialRampToValueAtTime(32, t + dur * 0.7);
+  pre.gain.value = 2.2; lp.type = "lowpass"; lp.frequency.setValueAtTime(sky ? 420 : 520, t); lp.frequency.exponentialRampToValueAtTime(120, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.2 + 0.06 * k) * V, t + 0.018); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(pre).connect(sh).connect(lp).connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+  // grondement sourd, puis la queue qui résonne
+  rumble(a, t, dur * 0.9, (0.34 + 0.1 * k) * V, sky ? 650 : 850, 70, 0.025);
+  rumble(a, t + 0.04, dur * 1.25, (0.16 + 0.06 * k) * V, 260, 50, 0.08);
+  // gros ennemis : une seconde détonation, plus sourde, juste après
+  if (k >= 2) rumble(a, t + 0.13, dur * 0.8, (0.22 + 0.05 * k) * V, 500, 60, 0.03);
 }
 
 // ---------- État ----------
