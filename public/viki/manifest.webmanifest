@@ -1,0 +1,17 @@
+{
+  "name": "Viki – la terreur des poules",
+  "short_name": "Viki",
+  "description": "Viki, braque allemand, court et croque toutes les poules en évitant les voisins.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#54290f",
+  "theme_color": "#432012",
+  "lang": "fr",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
