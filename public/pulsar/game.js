@@ -4,16 +4,19 @@
 // chaque tir reçu ou chaque collision fait baisser la barre d'énergie, la partie s'arrête à 0.
 // On ne regagne jamais d'énergie.
 // Un niveau = une vague de 20 secondes, puis un gros monstre. Le battre fait passer au niveau
-// suivant : nos tirs grossissent et se multiplient, les ennemis arrivent plus nombreux et tirent plus souvent.
-// Deux types de tir, qu'on choisit avec un bouton : « attaque » détruit les ennemis,
-// « bouclier » détruit les tirs ennemis mais ne fait aucun dégât aux ennemis.
+// suivant : nos tirs se renforcent, les ennemis arrivent plus nombreux et tirent plus souvent.
+// Deux types de tir, qu'on choisit avec un bouton :
+//  - « concentré » : droit devant, de plus en plus puissant à chaque niveau (idéal contre les monstres) ;
+//  - « éventail » : vers les côtés, de plus en plus rapide à chaque niveau (idéal contre les vagues).
 // De temps en temps, un objet bouclier arrive au milieu des tirs ennemis : l'attraper entoure le
 // vaisseau d'une bulle qui arrête tout pendant quelques secondes, en rétrécissant jusqu'à disparaître.
+// Un ennemi qu'on laisse passer explose en touchant le bas de l'écran : ses débris partent vers le haut
+// et les côtés, et chaque débris qui touche le vaisseau fait perdre de l'énergie.
 
 export const WORLD_W = 100;
 export const SHIP_R = 3.2, SHIP_SPEED = 135;
 export const HIT_R = 1.5;                 // zone d'impact du vaisseau pour les tirs ennemis (le point lumineux)
-export const FIRE_RATE = 7;               // tirs par seconde
+export const FIRE_RATE = 6;               // tirs par seconde du tir concentré
 export const LEVEL_TIME = 20;             // durée de la vague avant le gros monstre (s)
 export const REST_TIME = 2.5;             // répit après la victoire sur le monstre (s)
 export const MAX_ENERGY = 100;
@@ -23,7 +26,10 @@ export const PICKUP_GAP = 12;             // au moins 12 s entre deux objets
 export const PICKUP_CHANCE = { enemy: 0.05, boss: 0.3 };
 export const PICKUP_R = 2.6;
 export const bubbleRadius = g => g.bubble > 0 ? BUBBLE_R_MIN + (BUBBLE_R_MAX - BUBBLE_R_MIN) * g.bubble / BUBBLE_TIME : 0;
-export const DAMAGE = { shot: 10, ram: 20, ramTank: 35, ramBoss: 35 };
+export const DAMAGE = { shot: 10, debris: 8, ram: 20, ramTank: 35, ramBoss: 35 };
+// Débris d'un ennemi qui touche le bas : nombre de morceaux (une forteresse en lâche bien plus) et vitesse.
+export const debrisCount = (type, level) => (type === "tank" ? 14 : 6) + Math.min(4, Math.floor((level - 1) / 2));
+export const DEBRIS_SPEED = [28, 48];
 export const INVINCIBLE = 0.45;           // après un coup, pour ne pas tout perdre d'un seul paquet de tirs
 
 export function rng(seed) {
@@ -37,17 +43,32 @@ export function rng(seed) {
   };
 }
 
-// Notre arme selon le niveau : taille et dégâts des tirs, nombre de rayons.
+// Tir concentré : rayons serrés droit devant. À chaque niveau il devient plus puissant :
+// tirs plus gros, beaucoup plus de dégâts, puis 2 et 3 rayons côte à côte. Cadence fixe.
 export function weapon(level) {
   const L = Math.max(1, level);
-  const streams = L < 3 ? 1 : L < 5 ? 2 : L < 7 ? 3 : L < 10 ? 4 : 5;
+  const streams = L < 3 ? 1 : L < 6 ? 2 : 3;
   return {
-    streams,
-    r: Math.min(6, 1.3 + 0.38 * (L - 1)),
-    dmg: 1 + 0.32 * (L - 1),
-    name: ["Tir simple", "Tir simple", "Tir double", "Tir double", "Tir triple", "Tir triple", "Tir quadruple", "Tir quadruple", "Tir quadruple", "Éventail"][Math.min(9, L - 1)],
+    streams, rate: FIRE_RATE, speed: 175, spread: 0, gap: 4,
+    r: Math.min(6, 1.6 + 0.4 * (L - 1)),
+    dmg: 1.4 * (1 + 0.45 * (L - 1)),
+    name: ["Rayon simple", "Rayon simple", "Rayon double", "Rayon double", "Rayon double", "Rayon triple"][Math.min(5, L - 1)],
   };
 }
+// Tir en éventail : part vers les côtés. À chaque niveau il tire plus vite (cadence et vitesse
+// des tirs) et s'ouvre un peu plus ; ses tirs restent petits et font peu de dégâts chacun.
+export function spreadWeapon(level) {
+  const L = Math.max(1, level);
+  return {
+    streams: L < 4 ? 5 : L < 7 ? 7 : 9,
+    rate: Math.min(16, 5 + 1.2 * (L - 1)),
+    speed: Math.min(250, 150 + 9 * (L - 1)),
+    spread: Math.min(1.5, 1.1 + 0.05 * (L - 1)), gap: 1.2,
+    r: 1.4, dmg: 1 * (1 + 0.15 * (L - 1)),
+  };
+}
+export const MODES = ["focus", "spread"];
+export const currentWeapon = g => g.mode === "spread" ? spreadWeapon(g.level) : weapon(g.level);
 
 // Ennemis par seconde (une escadrille compte pour un), leur résistance et leur cadence de tir.
 export const spawnRate = level => Math.min(10, 1.9 + 0.6 * (level - 1));
@@ -68,7 +89,7 @@ export const TYPES = {
 export const BOSS_Y = 46;                 // hauteur où le monstre s'installe
 export const BOSS_NAMES = ["La Ruche", "Le Crabe-roi", "L'Œil", "La Citadelle"];
 // Dégâts par seconde de notre arme si tous les tirs touchent.
-export const weaponDps = level => { const w = weapon(level); return w.streams * w.dmg * FIRE_RATE; };
+export const weaponDps = level => { const w = weapon(level); return w.streams * w.dmg * w.rate; };
 // Vie du monstre : environ 12 secondes de tir parfait (dans les faits 18 à 25 s, on ne touche pas toujours).
 export const bossHp = level => Math.round(weaponDps(level) * 12 * (1 + 0.04 * (level - 1)));
 // Ses attaques, débloquées au fil des niveaux.
@@ -82,8 +103,8 @@ export function bossPatterns(level) {
 export function createGame(seed = Date.now(), h = 160) {
   return {
     seed, rand: rng(seed), h, t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
-    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "attack", parried: 0,
-    phase: "wave", phaseT: 0, boss: null, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
+    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
+    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
 }
@@ -182,35 +203,19 @@ export function spawn(g) {
   else addEnemy(g, type, x, -8, { vy: 26 + 2.2 * L + r() * 8 });
 }
 
-// Tir « bouclier » : un éventail plus large de gros tirs qui détruisent les tirs ennemis
-// (chacun peut en arrêter plusieurs), sans aucun dégât pour les ennemis.
-export function shieldWeapon(level) {
-  const L = Math.max(1, level);
-  // Toujours un nombre impair de rayons : il y en a un droit devant le vaisseau.
-  return { streams: L < 5 ? 3 : 5, r: Math.min(5.5, 3 + 0.2 * (L - 1)), pierce: 2 + Math.floor(L / 3), spread: L < 5 ? 0.42 : 0.62 };
-}
-
 export function setMode(g, mode) {
-  if (mode !== "attack" && mode !== "shield" || mode === g.mode || !g.alive) return false;
+  if (!MODES.includes(mode) || mode === g.mode || !g.alive) return false;
   g.mode = mode; g.events.push({ type: "mode", mode });
   return true;
 }
-export const toggleMode = g => setMode(g, g.mode === "attack" ? "shield" : "attack");
+export const toggleMode = g => setMode(g, g.mode === "focus" ? "spread" : "focus");
 
 function fire(g) {
-  if (g.mode === "shield") {
-    const w = shieldWeapon(g.level), n = w.streams;
-    for (let i = 0; i < n; i++) {
-      const k = i / (n - 1) - 0.5, ang = k * w.spread;
-      g.bullets.push({ shield: true, x: g.x + k * 5, y: g.y - 4, vx: Math.sin(ang) * 150, vy: -Math.cos(ang) * 150, r: w.r, dmg: 0, pierce: w.pierce });
-    }
-    return;
-  }
-  const w = weapon(g.level), n = w.streams;
+  const w = currentWeapon(g), n = w.streams;
   for (let i = 0; i < n; i++) {
     const k = n === 1 ? 0 : i / (n - 1) - 0.5;          // -0,5 … 0,5
-    const ang = k * (n >= 4 ? 0.42 : 0.18);              // l'éventail s'ouvre aux niveaux élevés
-    g.bullets.push({ x: g.x + k * (n >= 3 ? 6 : 4.5), y: g.y - 4, vx: Math.sin(ang) * 170, vy: -Math.cos(ang) * 170, r: w.r, dmg: w.dmg });
+    const ang = k * w.spread;
+    g.bullets.push({ kind: g.mode, x: g.x + k * w.gap * (n - 1), y: g.y - 4, vx: Math.sin(ang) * w.speed, vy: -Math.cos(ang) * w.speed, r: w.r, dmg: w.dmg });
   }
 }
 
@@ -238,6 +243,18 @@ function hurt(g, amount, x, y) {
   return true;
 }
 
+// Un ennemi arrive en bas : il explose et ses débris se répandent en demi-cercle vers le haut.
+export function escape(g, e) {
+  e.dead = true; e.escaped = true; g.escaped++;
+  const n = debrisCount(e.type, g.level), y = Math.min(e.y, g.h - 1);
+  for (let i = 0; i < n; i++) {
+    const ang = Math.PI + (i + 0.5) / n * Math.PI + (g.rand() - 0.5) * 0.25;    // de la gauche à la droite, par le haut
+    const v = DEBRIS_SPEED[0] + g.rand() * (DEBRIS_SPEED[1] - DEBRIS_SPEED[0]);
+    g.shots.push({ debris: true, x: e.x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, r: 1.5, dmg: DAMAGE.debris, life: 2.6, spin: g.rand() * 6 });
+  }
+  g.events.push({ type: "escape", x: e.x, y, kind: e.type, r: e.r });
+}
+
 const near = (a, b, r) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < r * r;
 
 export function step(g, dt) {
@@ -263,7 +280,7 @@ export function step(g, dt) {
   if (d <= m || d === 0) { g.x = g.tx; g.y = g.ty; } else { g.x += dx / d * m; g.y += dy / d * m; }
 
   // Tir automatique.
-  g.fireAcc += dt * FIRE_RATE;
+  g.fireAcc += dt * currentWeapon(g).rate;
   while (g.fireAcc >= 1) { g.fireAcc--; fire(g); }
 
   // Apparition des ennemis : seulement pendant la vague.
@@ -274,7 +291,10 @@ export function step(g, dt) {
   if (g.boss) updateBoss(g, dt);
 
   for (const b of g.bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
-  for (const s of g.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
+  for (const s of g.shots) {
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    if (s.debris) { s.vy += 14 * dt; s.life -= dt; if (s.life <= 0) s.dead = true; }   // les débris ralentissent puis s'éteignent
+  }
   for (const p of g.pickups) { p.x += p.vx * dt; p.y += p.vy * dt; }
 
   const boost = fireBoost(g.level);
@@ -293,18 +313,9 @@ export function step(g, dt) {
     }
   }
 
-  // Tirs bouclier contre tirs ennemis.
+  // Nos tirs contre les ennemis et le monstre.
   for (const b of g.bullets) {
-    if (b.dead || !b.shield) continue;
-    for (const s of g.shots) {
-      if (s.dead || !near(b, s, b.r + s.r)) continue;
-      s.dead = true; g.parried++; g.events.push({ type: "parry", x: s.x, y: s.y });
-      if (--b.pierce <= 0) { b.dead = true; break; }
-    }
-  }
-  // Nos tirs d'attaque contre les ennemis.
-  for (const b of g.bullets) {
-    if (b.dead || b.shield) continue;
+    if (b.dead) continue;
     for (const e of g.enemies) {
       if (e.dead || !near(b, e, b.r + e.r)) continue;
       b.dead = true; e.hp -= b.dmg; e.flash = 0.06;
@@ -342,9 +353,11 @@ export function step(g, dt) {
   if (g.alive && g.bubble <= 0 && g.boss && near(g.boss, g, g.boss.r + SHIP_R * 0.8)) hurt(g, DAMAGE.ramBoss, g.x, g.y);
   // Tirs ennemis : seule la petite zone d'impact compte, pour pouvoir se faufiler.
   if (g.alive) for (const s of g.shots) if (!s.dead && near(s, g, s.r + HIT_R)) {
-    s.dead = true; hurt(g, DAMAGE.shot, s.x, s.y); if (!g.alive) break;
+    s.dead = true; hurt(g, s.dmg || DAMAGE.shot, s.x, s.y); if (!g.alive) break;
   }
 
+  // Ennemis manqués qui touchent le bas de l'écran.
+  for (const e of g.enemies) if (!e.dead && e.y >= g.h - 2) escape(g, e);
   const inside = o => o.y > -30 && o.y < g.h + 15 && o.x > -15 && o.x < WORLD_W + 15;
   g.bullets = g.bullets.filter(b => !b.dead && inside(b));
   g.shots = g.shots.filter(s => !s.dead && inside(s));

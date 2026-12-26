@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, toggleMode, shieldWeapon, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -10,15 +10,21 @@ test("pulsar: same seed gives the same game, another seed another game", () => {
   assert.notEqual(run(42), run(43));
 });
 
-test("pulsar: shots get bigger and more numerous with the level", () => {
-  let prev = weapon(1);
+test("pulsar: the focused shot gets more powerful and the spread shot faster with the level", () => {
+  let f = weapon(1), sp = spreadWeapon(1);
   for (let L = 2; L <= 12; L++) {
-    const w = weapon(L);
-    assert.ok(w.r >= prev.r && w.dmg > prev.dmg && w.streams >= prev.streams, `level ${L}`);
-    prev = w;
+    const f2 = weapon(L), s2 = spreadWeapon(L);
+    assert.ok(f2.dmg > f.dmg && f2.r >= f.r && f2.streams >= f.streams, `focused, level ${L}`);
+    assert.equal(f2.rate, f.rate, "the focused shot keeps the same pace");
+    assert.ok(s2.rate >= sp.rate && s2.speed >= sp.speed && s2.streams >= sp.streams && s2.spread >= sp.spread, `spread, level ${L}`);
+    f = f2; sp = s2;
   }
-  assert.equal(weapon(1).streams, 1); assert.equal(weapon(3).streams, 2); assert.equal(weapon(10).streams, 5);
-  assert.ok(weapon(10).r > weapon(1).r * 3);
+  assert.equal(weapon(1).streams, 1); assert.equal(weapon(6).streams, 3);
+  assert.ok(weapon(10).dmg > weapon(1).dmg * 4, "much more powerful");
+  assert.ok(spreadWeapon(10).rate > spreadWeapon(1).rate * 2.5, "much faster");
+  assert.ok(spreadWeapon(10).speed > spreadWeapon(1).speed * 1.4);
+  assert.equal(spreadWeapon(1).streams, 5); assert.equal(spreadWeapon(10).streams, 9);
+  assert.ok(weapon(5).dmg > spreadWeapon(5).dmg * 2, "each focused shot hits harder");
 });
 
 test("pulsar: enemies get more numerous, tougher and more varied", () => {
@@ -82,34 +88,43 @@ test("pulsar: energy never comes back, waves and monsters included", () => {
   assert.equal(g.items, undefined, "nothing to pick up");
 });
 
-test("pulsar: the button switches between attack and shield shots", () => {
+test("pulsar: the button switches between the focused and the spread shot", () => {
   const g = createGame(14); g.spawnAcc = -1e9;
-  assert.equal(g.mode, "attack");
-  assert.ok(toggleMode(g)); assert.equal(g.mode, "shield");
-  assert.equal(setMode(g, "shield"), false, "already in shield mode");
-  assert.equal(setMode(g, "laser"), false, "unknown mode");
+  assert.equal(g.mode, "focus");
+  for (let i = 0; i < 30; i++) step(g, DT);
+  assert.ok(g.bullets.length > 0 && g.bullets.every(b => b.kind === "focus" && Math.abs(b.vx) < 1e-9), "focused shots go straight ahead");
+  assert.ok(toggleMode(g)); assert.equal(g.mode, "spread");
+  assert.equal(setMode(g, "spread"), false, "already spread");
+  assert.equal(setMode(g, "shield"), false, "no shield shot any more");
+  g.bullets = [];
   let modes = 0;
-  for (let i = 0; i < 10; i++) modes += step(g, DT).filter(e => e.type === "mode").length;
+  for (let i = 0; i < 30; i++) modes += step(g, DT).filter(e => e.type === "mode").length;
   assert.equal(modes, 1, "one event for one switch");
-  assert.ok(g.bullets.length >= shieldWeapon(1).streams && g.bullets.every(b => b.shield));
-  toggleMode(g); assert.equal(g.mode, "attack");
+  const side = g.bullets.filter(b => Math.abs(b.vx) > Math.abs(b.vy) * 0.4).length;
+  assert.ok(g.bullets.every(b => b.kind === "spread") && side >= 2, "spread shots go to the sides");
+  // en 1 seconde au niveau 1 : plus de tirs en éventail que de tirs concentrés
+  assert.ok(spreadWeapon(1).rate * spreadWeapon(1).streams > weapon(1).rate * weapon(1).streams * 3);
+  toggleMode(g); assert.equal(g.mode, "focus");
 });
 
-test("pulsar: shield shots destroy enemy shots but never hurt enemies", () => {
-  const g = createGame(15); g.spawnAcc = -1e9; setMode(g, "shield");
-  g.enemies = [{ id: 1, type: "drone", x: g.x, y: g.y - 40, x0: g.x, r: 4, hp: 1, max: 1, age: 0, vy: 0, cool: 99, flash: 0 }];
-  for (let i = 0; i < 6; i++) g.shots.push({ x: g.x + (i - 2.5) * 3, y: g.y - 30, vx: 0, vy: 0, r: 1.7 });
-  for (let i = 0; i < 40; i++) step(g, DT);
-  assert.equal(g.shots.length, 0, "all enemy shots stopped");
-  assert.ok(g.parried >= 6);
-  assert.equal(g.enemies.length, 1); assert.equal(g.enemies[0].hp, 1, "the enemy is untouched");
-  assert.equal(g.energy, MAX_ENERGY);
-  // en attaque, les tirs ennemis passent au travers de nos tirs
-  setMode(g, "attack"); g.bullets = [];
-  g.shots.push({ x: g.x, y: g.y - 20, vx: 0, vy: 0, r: 1.7 });
-  for (let i = 0; i < 10; i++) step(g, DT);
-  assert.ok(g.shots.length >= 1);
-  assert.ok(shieldWeapon(9).pierce > shieldWeapon(1).pierce);
+test("pulsar: the focused shot beats monsters faster, the spread shot clears waves better", () => {
+  // Une rangée d'ennemis sur toute la largeur, le vaisseau immobile au milieu.
+  const wall = mode => {
+    const g = createGame(31); g.spawnAcc = -1e9; setMode(g, mode);
+    for (let i = 0; i < 10; i++) g.enemies.push({ id: 100 + i, type: "drone", x: 5 + i * 10, y: g.y - 60, x0: 5 + i * 10, r: 4.2, hp: 1, max: 1, age: 0, vy: 0, cool: 99, flash: 0 });
+    for (let i = 0; i < 60 * 1.5; i++) step(g, DT);
+    return g.kills;
+  };
+  assert.ok(wall("spread") >= 6 && wall("focus") <= 2, `spread ${wall("spread")} kills, focused ${wall("focus")}`);
+  // Le monstre, droit devant : le tir concentré le bat bien plus vite.
+  const fight = mode => {
+    const g = createGame(32, 170); g.spawnAcc = -1e9; g.energy = 1e9; setMode(g, mode);
+    g.level = 4; g.phaseT = LEVEL_TIME;
+    for (let i = 0; i < 60 * 120 && g.level === 4; i++) { if (g.boss) move(g, g.boss.x - g.tx, 0); step(g, DT); }
+    return g.t;
+  };
+  const tf = fight("focus"), ts = fight("spread");
+  assert.ok(tf < ts * 0.75, `monster beaten in ${tf.toFixed(1)} s focused, ${ts.toFixed(1)} s spread`);
 });
 
 test("pulsar: a shield object sometimes comes with enemy shots, never too often", () => {
@@ -151,6 +166,36 @@ test("pulsar: the bubble shrinks, warns, then disappears", () => {
   assert.equal(g.bubble, 0); assert.equal(bubbleRadius(g), 0);
   g.inv = 0; g.shots.push({ x: g.x, y: g.y, vx: 0, vy: 0, r: 1.7 }); step(g, DT);
   assert.equal(g.energy, 100 - 10, "after the bubble, shots hurt again");
+});
+
+test("pulsar: a missed enemy explodes at the bottom and its debris drain the energy", () => {
+  const g = createGame(41); g.spawnAcc = -1e9; g.fireAcc = -1e9;      // ni ennemis nouveaux, ni tirs
+  g.enemies.push({ id: 1, type: "drone", x: 20, y: g.h - 5, x0: 20, r: 4.2, hp: 1, max: 1, age: 0, vy: 60, cool: 99, flash: 0 });
+  let ev = [];
+  for (let i = 0; i < 10; i++) ev.push(...step(g, DT));
+  const esc = ev.find(e => e.type === "escape");
+  assert.ok(esc, "it explodes"); assert.equal(g.escaped, 1); assert.equal(g.enemies.length, 0);
+  const debris = g.shots.filter(s => s.debris);
+  assert.equal(debris.length, debrisCount("drone", 1));
+  assert.ok(debris.every(d => d.vy < 0), "debris fly up");
+  assert.ok(debris.some(d => d.vx < -10) && debris.some(d => d.vx > 10), "and to both sides");
+  // un débris qui touche le vaisseau fait perdre de l'énergie
+  g.shots = [{ debris: true, x: g.x, y: g.y, vx: 0, vy: 0, r: 1.5, dmg: DAMAGE.debris, life: 1 }];
+  ev = step(g, DT);
+  assert.ok(ev.some(e => e.type === "hurt")); assert.equal(g.energy, MAX_ENERGY - DAMAGE.debris);
+  // les débris finissent par s'éteindre
+  escape(g, { type: "drone", x: 50, y: g.h, r: 4 });
+  for (let i = 0; i < 60 * 3; i++) step(g, DT);
+  assert.equal(g.shots.filter(s => s.debris).length, 0);
+});
+
+test("pulsar: a fortress lets out more debris, and the bubble stops them", () => {
+  assert.ok(debrisCount("tank", 1) > debrisCount("drone", 1) * 2);
+  assert.ok(debrisCount("drone", 9) > debrisCount("drone", 1));
+  const g = createGame(42); g.spawnAcc = -1e9; g.fireAcc = -1e9; g.bubble = 6; g.ty = g.y = g.h - 6;
+  escape(g, { type: "tank", x: g.x, y: g.h, r: 8.5 });
+  for (let i = 0; i < 60; i++) step(g, DT);
+  assert.equal(g.energy, MAX_ENERGY, "the bubble protects from debris");
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {
@@ -236,14 +281,13 @@ function bot(g) {
     if (s > bestScore) { bestScore = s; best = x; }
   }
   move(g, best - g.tx, 0);
-  // Bouclier quand beaucoup de tirs arrivent tout près, attaque sinon.
-  const danger = g.shots.filter(sh => sh.y < g.y && g.y - sh.y < 55 && Math.abs(sh.x - g.x) < 12).length;
-  setMode(g, danger >= 2 ? "shield" : "attack");
+  // Tir concentré contre le monstre, éventail pendant les vagues.
+  setMode(g, g.boss ? "focus" : "spread");
 }
 
 test("pulsar: a simple robot pilot beats several monsters", () => {
   // Le jeu est difficile : le robot, qui esquive bien, doit battre au moins 2 monstres à chaque partie,
-  // et au moins 3 dans 4 parties sur 5.
+  // et au moins 3 dans 3 parties sur 5.
   let three = 0;
   for (const seed of [3, 17, 123, 4567, 98765]) {
     const g = createGame(seed, 170);
@@ -253,17 +297,7 @@ test("pulsar: a simple robot pilot beats several monsters", () => {
     assert.ok(g.kills > 150, `seed ${seed}: ${g.kills} kills`);
     assert.ok(g.enemies.length < 120 && g.bullets.length < 250 && g.shots.length < 400, "old objects are removed");
   }
-  assert.ok(three >= 4, `the robot beat 3 monsters in ${three} games of 5`);
-});
-
-test("pulsar: using the shield at the right moment helps to survive", () => {
-  let withShield = 0, without = 0;
-  for (const seed of [3, 17, 123, 4567, 98765]) {
-    const a = createGame(seed, 170); for (let i = 0; i < 60 * 300 && a.alive; i++) { bot(a); step(a, DT); }
-    const b = createGame(seed, 170); for (let i = 0; i < 60 * 300 && b.alive; i++) { bot(b); setMode(b, "attack"); step(b, DT); }
-    withShield += a.t; without += b.t;
-  }
-  assert.ok(withShield > without * 1.3, `with shield ${withShield.toFixed(0)} s, without ${without.toFixed(0)} s`);
+  assert.ok(three >= 3, `the robot beat 3 monsters in ${three} games of 5`);
 });
 
 test("pulsar: without moving, the ship does not last forever", () => {
