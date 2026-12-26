@@ -163,6 +163,40 @@ function noise(dur = 0.3, vol = 0.2, freq = 1200) {
   f.type = "lowpass"; f.frequency.value = freq; s.buffer = b; g.gain.value = vol;
   s.connect(f).connect(g).connect(a.destination); s.start();
 }
+// Explosion : un « boum » grave qui descend, un grondement qui s'assourdit, et des crépitements de débris.
+// size : 1 pour un petit ennemi, jusqu'à 3 pour un gros. Dans l'espace, un petit « zap » électronique en plus ;
+// dans le ciel, une explosion plus grave et plus sourde.
+let noiseBuf = null, lastBoom = 0;
+function whiteNoise(a) {
+  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  return noiseBuf;
+}
+function rumble(a, t, dur, vol, f0, f1) {                        // souffle filtré dont l'aigu s'éteint
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  s.buffer = whiteNoise(a); f.type = "lowpass"; f.Q.value = 0.8;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(a.destination); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
+}
+function explode(size = 1, theme = "space") {
+  if (!store.sound) return; const a = audio(); if (!a) return;
+  const now = a.currentTime;
+  if (now - lastBoom < 0.06 && size < 2) return;                 // plusieurs à la fois : une seule explosion
+  lastBoom = now;
+  const sky = theme === "sky", k = Math.min(3, size), t = now, V = 0.5;   // V : volume général des explosions
+  const dur = (sky ? 0.42 : 0.34) * (0.8 + 0.45 * k);
+  // boum grave
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = "triangle"; o.frequency.setValueAtTime((sky ? 190 : 240) - k * 15, t); o.frequency.exponentialRampToValueAtTime(sky ? 32 : 40, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.13 + 0.05 * k) * V, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+  // grondement
+  rumble(a, t, dur * 1.1, (0.3 + 0.12 * k) * V, sky ? 3200 : 4500, sky ? 160 : 220);   // assez de médium pour un haut-parleur de téléphone
+  // zap électronique dans l'espace
+  if (!sky) beep(900, 0.07, "square", 0.025, -700);
+  // crépitements de débris pour les gros
+  if (k >= 2) for (let i = 0; i < 3 + k * 2; i++) rumble(a, t + 0.06 + Math.random() * dur * 0.8, 0.04, 0.05 * V * 1.6, 4000, 1500);
+}
 
 // ---------- État ----------
 let game = null, mode = "menu", last = 0, shake = 0, redFlash = 0, parts = [], pops = [], blasts = [], pewAcc = 0, bannerTimer = 0;
@@ -277,13 +311,13 @@ function burst(x, y, colors, n, speed, life, size = 2.5) {
 }
 function handle(events) {
   COLORS = game.theme === "sky" ? SKY_COLORS : SPACE_COLORS;
-  let shotSound = false, parrySound = false;
+  let shotSound = false, parrySound = false, kills = 0;
   for (const e of events) {
     if (e.type === "kill") {
       const big = e.kind === "tank";
       burst(X(e.x), Y(e.y), [COLORS[e.kind], "#ffffff", "#ffd23f"], big ? 46 : 16, big ? 260 : 170, big ? 0.9 : 0.5, big ? 3.5 : 2.5);
       if (!e.rammed) pops.push({ x: X(e.x), y: Y(e.y), t: 0 });
-      noise(big ? 0.6 : 0.18, big ? 0.35 : 0.12, big ? 700 : 2200);
+      kills += big ? 3 : 1;
       if (big) shake = Math.max(shake, 0.45);
       updateHud();
     } else if (e.type === "bubble") {
@@ -299,7 +333,7 @@ function handle(events) {
       const big = e.kind === "tank", x = X(e.x), y = Y(e.y);
       burst(x, y, ["#ff9a3c", "#ffd23f", "#ffffff", COLORS[e.kind]], big ? 50 : 24, big ? 280 : 200, big ? 0.9 : 0.6, 3);
       blasts.push({ x, y, t: 0, r: (big ? 90 : 55) });
-      noise(big ? 0.7 : 0.35, big ? 0.4 : 0.25, 400); shake = Math.max(shake, big ? 0.6 : 0.35);
+      explode(big ? 3 : 2, game.theme); shake = Math.max(shake, big ? 0.6 : 0.35);
       pops.push({ x, y: y - 26, t: 0, txt: "RATÉ !", c: "#ff9a3c" });
       if (navigator.vibrate) navigator.vibrate(30);
     }
@@ -326,7 +360,7 @@ function handle(events) {
       const x = X(e.x), y = Y(e.y);
       burst(x, y, ["#ff3b5a", "#ffd23f", "#ffffff", "#ff9a3c", "#a77bff"], 140, 420, 1.6, 4.5);
       for (let k = 0; k < 5; k++) setTimeout(() => burst(x + (Math.random() - .5) * 120, y + (Math.random() - .5) * 80, ["#ffd23f", "#fff"], 30, 220, 0.8, 3.5), k * 140);
-      shake = 1.2; noise(1.4, 0.5, 600); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 200]);
+      shake = 1.2; explode(3, game.theme); setTimeout(() => explode(3, game.theme), 180); setTimeout(() => explode(2.5, game.theme), 420); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 200]);
       pops.push({ x, y: y + 20, t: 0, txt: "+" + (500 * (game.level - 1)).toLocaleString("fr-FR"), c: "#ffd23f" });
     } else if (e.type === "level") {
       const what = SCENE_LABELS[scenery(game.theme, e.level)] + " · " + (e.newWeapon ? e.weapon + " !" : "Tirs plus forts");
@@ -335,6 +369,7 @@ function handle(events) {
       updateHud();
     }
   }
+  if (kills) explode(Math.min(3, kills), game.theme);              // les ennemis abattus au même moment : une explosion plus forte
   if (parrySound) beep(1500, 0.04, "sine", 0.03, 300);
   if (shotSound && Math.random() < 0.5) beep(500, 0.1, "square", 0.02, -250);
 }
