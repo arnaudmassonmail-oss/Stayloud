@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Viki – la terreur des poules</title>
+<meta name="description" content="Viki, braque allemand, croque toutes les poules du jardin. Attention aux pantoufles, à la batte, au taser et aux clôtures !">
+<meta name="theme-color" content="#432012">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+@font-face{font-family:"Titan One";src:url(titan-one.woff2) format("woff2");font-display:swap}
+:root{--ink:#2b130a;--cream:#fff3dc;--gold:#ffd23f;--red:#e23b2e;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);--t:"Titan One",ui-rounded,system-ui,sans-serif}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#2f7a3e;color:var(--cream);overflow:hidden;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.hud{position:fixed;left:0;right:0;top:calc(10px + var(--st));display:flex;justify-content:space-between;align-items:flex-start;padding:0 12px;pointer-events:none}
+.pill{display:flex;align-items:center;gap:6px;height:44px;padding:0 14px 0 8px;border-radius:22px;background:var(--ink);font:24px/1 var(--t)}
+.pill svg{width:32px;height:32px}
+#lives{padding:0 12px;gap:4px}#lives svg{width:24px;height:24px}
+.sub2{font:15px/1 var(--t);margin:7px 0 0 10px;text-shadow:0 2px 0 var(--ink),0 0 5px var(--ink)}
+.right{display:flex;gap:8px}
+.round{pointer-events:auto;width:44px;height:44px;border-radius:50%;background:var(--ink);display:grid;place-items:center}
+.round svg{width:18px;height:18px;fill:var(--cream)}
+.act{position:fixed;right:18px;bottom:calc(26px + var(--sb));display:flex;flex-direction:column;align-items:center;gap:14px}
+.act button{border-radius:50%;color:var(--ink);font:16px/1 var(--t);border:4px solid var(--ink);touch-action:none}
+#jumpBtn{width:88px;height:88px;background:var(--gold)}
+#pointBtn{width:72px;height:72px;background:conic-gradient(#fff var(--p,0%),rgba(43,19,10,.45) 0);color:var(--cream);text-shadow:0 1px 3px var(--ink),0 0 3px var(--ink);font-size:14px}
+#pointBtn.on{background:var(--red);animation:pulse .7s infinite alternate}
+@keyframes pulse{to{transform:scale(1.1)}}
+.act button:active{transform:scale(.93)}
+.hint{position:fixed;left:16px;right:130px;bottom:calc(34px + var(--sb));font-weight:800;pointer-events:none;transition:opacity .6s;text-shadow:0 1px 4px var(--ink),0 0 4px var(--ink)}
+.over{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow-y:auto;touch-action:pan-y;padding:calc(20px + var(--st)) 20px calc(20px + var(--sb));background:rgba(43,19,10,.82)}
+#menu{background:#54290f;justify-content:flex-start;padding:0 0 calc(18px + var(--sb))}
+#poster{width:100%;flex:1 0 min(300px,46vh);min-height:0;overflow:hidden}
+@media(min-width:700px){#poster{max-width:74vh}}
+#poster svg{width:100%;height:100%;display:block}
+.how{list-style:none;padding:0 20px;margin:16px 0 4px;font-size:15px;text-align:left;max-width:420px}
+.how li{margin:5px 0}.how b{color:var(--gold)}
+h1{position:absolute;clip-path:inset(50%)}
+h2{font:44px/1.05 var(--t);margin:0 0 8px}
+.big{font:76px/1 var(--t);color:var(--gold);margin:4px 0}
+.rec{font:16px/1.2 var(--t);color:var(--gold);min-height:20px;margin-top:4px}
+.stats{display:flex;gap:22px;margin:12px 0}.stats b{display:block;font:24px/1.1 var(--t)}
+.btn{min-width:220px;padding:14px 24px;border-radius:99px;background:var(--red);color:#fff;font:21px/1.1 var(--t);margin-top:12px;border:4px solid var(--ink);flex:none}
+.btn:active{transform:translateY(2px)}
+.btn.ghost{background:rgba(255,255,255,.14);border-color:transparent;font:700 16px/1.2 system-ui,sans-serif;padding:12px 20px}
+@media(prefers-reduced-motion:reduce){#pointBtn.on{animation:none}}
+@media(max-height:480px){#poster{flex-basis:190px}.how{margin-top:8px}}
+</style>
+<style id="ink"></style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud" id="hud" hidden>
+  <div><div class="pill"><span id="henIcon"></span><span id="score">0</span></div><div class="sub2" id="combo"></div></div>
+  <div class="right"><div class="pill" id="lives" role="img"></div><button class="round" id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg></button></div>
+</div>
+<div class="act" id="act" hidden>
+  <button id="pointBtn">Arrêt</button>
+  <button id="jumpBtn">Saut</button>
+</div>
+<div class="hint" id="hint" hidden>Glissez le pouce ici pour courir</div>
+
+<div class="over" id="menu">
+  <h1>Viki</h1>
+  <div id="poster"></div>
+  <ul class="how">
+    <li><b>Glissez le pouce</b> pour courir après les poules.</li>
+    <li><b>Saut</b> : au-dessus des clôtures et des pantoufles.</li>
+    <li><b>Arrêt</b> : toutes les 8 poules, elles se figent toutes.</li>
+    <li><b>Fuyez</b> la batte et la ligne jaune du taser.</li>
+  </ul>
+  <div class="rec" id="menuBest"></div>
+  <button class="btn" id="playBtn">À la chasse !</button>
+  <button class="btn ghost" id="soundBtn"></button>
+</div>
+
+<div class="over" id="pause" hidden>
+  <h2>Pause</h2>
+  <button class="btn" id="resumeBtn">Reprendre</button>
+  <button class="btn ghost" id="quitBtn">Quitter la partie</button>
+</div>
+
+<div class="over" id="end" hidden>
+  <h2 id="endWhy"></h2>
+  <div class="big" id="endScore">0</div>
+  <div class="rec" id="endRec"></div>
+  <div class="stats" id="endStats"></div>
+  <button class="btn" id="againBtn">Rejouer</button>
+  <button class="btn ghost" id="shareBtn" hidden>Partager mon score</button>
+  <button class="btn ghost" id="homeBtn">Accueil</button>
+</div>
+
+<script type="module">
+import { createGame, step, jump, point, airHeight, shockState, WORLD_W, WORLD_H, LIVES, POINT_NEED, TASER_REACH, TASER_AIM, BAT_REACH, BAT_WINDUP, HENS, GOLD_TIME, rng } from "./game.js";
+import * as art from "./art.js";
+
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+const ls = (k, d) => { try { return localStorage.getItem("viki." + k) ?? d; } catch { return d; } };
+const lw = (k, v) => { try { localStorage.setItem("viki." + k, String(v)); } catch { } };
+const store = {
+  get best() { return +ls("best", 0); }, set best(v) { lw("best", v); },
+  get games() { return +ls("games", 0); }, set games(v) { lw("games", v); },
+  get sound() { return ls("sound", "1") !== "0"; }, set sound(v) { lw("sound", v ? 1 : 0); },
+};
+$("ink").textContent = art.OUTLINE;
+$("poster").innerHTML = art.poster();
+$("henIcon").innerHTML = `<svg viewBox="-4 -30 140 150">${art.hen("w")}</svg>`;
+
+// ---------- Écran ----------
+let W = 0, H = 0, DPR = 1, S = 1;                 // S : pixels par unité du monde
+let camX = WORLD_W / 2, camY = WORLD_H / 2;
+function resize() {
+  DPR = Math.min(2.5, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  S = Math.max(Math.min(W / 440, H / 640), 0.5);
+}
+addEventListener("resize", resize); resize();
+const sx = x => (x - camX) * S + W / 2, sy = y => (y - camY) * S + H / 2;
+
+// ---------- Images : chaque dessin SVG devient une image prête à poser ----------
+// [zone du dessin], point d'appui au sol (ax, ay) et taille dans le monde (k).
+const SPR = {}, RES = Math.min(3, Math.max(1.5, S * DPR));
+function raster(svg, [x, y, w, h], res) {
+  return new Promise(done => {
+    const c = document.createElement("canvas"); c.width = Math.round(w * res); c.height = Math.round(h * res);
+    const im = new Image();
+    im.onload = () => { c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); done(c); };
+    im.onerror = () => done(c);
+    im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${c.width}" height="${c.height}" viewBox="${x} ${y} ${w} ${h}"><style>${art.OUTLINE}</style>${svg}</svg>`);
+  });
+}
+async function add(name, svg, box, ax, ay, k) { SPR[name] = { img: await raster(svg, box, k * RES), box, ax, ay, k }; }
+function put(name, x, y, { flip = 1, rot = 0, lift = 0, sq = 1, alpha = 1 } = {}) {
+  const s = SPR[name]; if (!s) return;
+  const X = sx(x), Y = sy(y) - lift * S, r = 170 * S; if (X < -r || X > W + r || Y < -r || Y > H + r) return;
+  ctx.save(); ctx.translate(X, Y); ctx.rotate(rot); ctx.scale(flip * s.k * S, s.k * S * sq); ctx.globalAlpha *= alpha;
+  ctx.drawImage(s.img, s.box[0] - s.ax, s.box[1] - s.ay, s.box[2], s.box[3]); ctx.restore();
+}
+const VB = [-30, -50, 510, 360], MB = [-190, -120, 480, 460], RUN = 5;
+const loading = (async () => {
+  const jobs = [];
+  for (let i = 0; i < RUN; i++) {
+    jobs.push(add("run" + i, art.viki(i / (RUN - 1)), VB, 215, 268, .3), add("eat" + i, art.viki(i / (RUN - 1), { hen: 1 }), VB, 215, 268, .3));
+  }
+  for (const p of ["jump", "stand", "point", "hurt"]) jobs.push(add(p, art.viki(p), VB, 215, p === "jump" ? 268 : 288, .3));
+  for (const k in HENS) jobs.push(add("hen" + k, art.hen(k), [-14, -44, 156, 172], 66, 114, .42), add("fly" + k, art.hen(k, 1), [-14, -44, 156, 172], 66, 114, .42));
+  jobs.push(add("s1", art.human("s"), MB, 104, 318, .44), add("s0", art.human("s", 0), MB, 104, 318, .44), add("b1", art.human("b"), MB, 104, 318, .46), add("b0", art.human("b", 0), MB, 104, 318, .46), add("t1", art.human("t"), MB, 104, 318, .45));
+  jobs.push(add("slipper", art.slipper("#ff5e7e"), [-52, -30, 106, 56], 0, 0, .46), add("bone", art.bone(), [-64, -36, 128, 72], 0, 0, .5));
+  ["#fffaf0", "#cf6a2c", "#40405a", "#ffcb2e"].forEach((c, i) => jobs.push(add("feather" + "wrkg"[i], art.feather(0, 0, 0, 1, c), [-14, -30, 70, 44], 20, -8, .36)));
+  const Y = art.YARD;
+  jobs.push((async () => { SPR.yard = { img: await raster(art.yard(WORLD_W, WORLD_H, rng(12)), [Y.x, Y.y, Y.w, Y.h], Math.min(1.6, S * DPR)) }; })());
+  await Promise.all(jobs);
+})();
+async function loadFences(g) { await Promise.all(g.fences.map((f, i) => add("fence" + i, f.kind === "barbed" ? art.barbed(f.w * 2) : art.efence(f.w * 2, 0), [-24, -16, f.w * 2 + 48, 162], 0, 134, .5))); }
+
+// ---------- Son ----------
+let ac = null;
+function audio() { if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { } if (ac && ac.state === "suspended") ac.resume(); return ac; }
+function beep(freq, dur = 0.08, type = "sine", vol = 0.1, slide = 0, at = 0) {
+  if (!store.sound) return; const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
+  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur = 0.3, vol = 0.2, freq = 900, type = "lowpass") {
+  if (!store.sound) return; const a = audio(); if (!a) return;
+  const b = a.createBuffer(1, a.sampleRate * dur | 0, a.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  const s = a.createBufferSource(), g = a.createGain(), f = a.createBiquadFilter();
+  f.type = type; f.frequency.value = freq; s.buffer = b; g.gain.value = vol;
+  s.connect(f).connect(g).connect(a.destination); s.start();
+}
+const cluck = c => { const f = 620 + c * 70; beep(f, .07, "square", .05, 260); beep(f * 1.5, .16, "square", .05, -400, .07); };
+const bark = () => { beep(330, .12, "sawtooth", .12, -190); noise(.12, .18, 1200); };
+
+// ---------- État ----------
+let game = null, mode = "menu", last = 0, shake = 0, parts = [], pops = [], stride = 0, busy = false;
+async function start() {
+  if (busy) return; busy = true; audio();
+  await loading;
+  const g = createGame((Math.random() * 2 ** 31) | 0); await loadFences(g);
+  busy = false; game = g; parts = []; pops = []; shake = 0; camX = g.x; camY = g.y; dir.x = dir.y = 0; pid = null;
+  mode = "play"; for (const id of ["menu", "end", "pause"]) $(id).hidden = true;
+  $("hud").hidden = $("act").hidden = false; $("hint").hidden = store.games > 2; $("hint").style.opacity = 1;
+  bark(); hudKey = ""; last = performance.now();
+}
+const HEART = "M12 21C-3 12 1 2 7 2C10 2 12 4 12 6C12 4 14 2 17 2C23 2 27 12 12 21Z";
+let hudKey = "";
+function updateHud() {
+  const key = [game.points, game.lives, game.charge, game.combo].join(); if (key === hudKey) return; hudKey = key;
+  $("score").textContent = game.points;
+  $("combo").textContent = game.combo > 1 ? "Série ×" + game.combo : "";
+  $("lives").innerHTML = Array.from({ length: LIVES }, (_, i) => `<svg viewBox="0 0 24 24"><path d="${HEART}" fill="${i < game.lives ? "#e23b2e" : "#6d4a3c"}"/></svg>`).join("");
+  $("lives").setAttribute("aria-label", game.lives + " vies");
+  $("pointBtn").style.setProperty("--p", game.charge / POINT_NEED * 100 + "%");
+  $("pointBtn").classList.toggle("on", game.charge >= POINT_NEED);
+}
+const WHY = { slipper: "Assommée par une pantoufle", bat: "Un coup de batte de trop", taser: "Électrisée au taser", barbed: "Prise dans les barbelés", shock: "Grillée par la clôture" };
+function gameOver(by) {
+  mode = "dead"; $("hint").hidden = $("act").hidden = true;
+  const s = game.points, best = store.best, rec = s > best, mn = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
+  store.games = store.games + 1; if (rec) store.best = s;
+  setTimeout(() => {
+    if (mode !== "dead") return;
+    $("hud").hidden = true; $("end").hidden = false;
+    $("endWhy").textContent = WHY[by]; $("endScore").textContent = s;
+    $("endRec").textContent = rec ? "Nouveau record !" : "Record : " + best;
+    $("endStats").innerHTML = `<div><b>${game.eaten}</b>poule${game.eaten > 1 ? "s" : ""}</div><div><b>${game.level}</b>niveau</div><div><b>${mn}:${sec}</b>durée</div>`;
+    $("shareBtn").hidden = !navigator.share;
+  }, 1300);
+}
+function pause() { if (mode !== "play") return; mode = "pause"; $("pause").hidden = false; }
+function resume() { if (mode !== "pause") return; $("pause").hidden = true; mode = "play"; last = performance.now(); }
+function home() { mode = "menu"; game = null; for (const id of ["pause", "end", "hud", "act", "hint"]) $(id).hidden = true; showMenu(); }
+function showMenu() {
+  $("menu").hidden = false; $("menuBest").textContent = store.best ? "Record : " + store.best : "";
+  $("soundBtn").textContent = store.sound ? "Son activé" : "Son coupé";
+}
+
+// ---------- Commandes : manette sous le pouce (là où il se pose), ou flèches / ZQSD + espace + E ----------
+const dir = { x: 0, y: 0 }, R = 52; let pid = null, ox = 0, oy = 0;
+cv.addEventListener("pointerdown", e => {
+  e.preventDefault(); if (mode !== "play") return;
+  if (pid !== null) { jump(game); return; }                   // un second doigt n'importe où : saut
+  pid = e.pointerId; ox = e.clientX; oy = e.clientY; cv.setPointerCapture?.(pid);
+});
+cv.addEventListener("pointermove", e => {
+  if (e.pointerId !== pid) return;
+  let dx = e.clientX - ox, dy = e.clientY - oy; const d = Math.hypot(dx, dy);
+  if (d > R) { ox += dx * (1 - R / d); oy += dy * (1 - R / d); dx *= R / d; dy *= R / d; }   // la manette suit le pouce
+  const k = d < 7 ? 0 : Math.min(1, d / (R * .7)) / d * Math.max(1, d / R);
+  dir.x = dx * k; dir.y = dy * k; if (k) $("hint").style.opacity = 0;
+});
+const release = e => { if (e.pointerId === pid) { pid = null; dir.x = dir.y = 0; } };
+cv.addEventListener("pointerup", release); cv.addEventListener("pointercancel", release);
+$("jumpBtn").addEventListener("pointerdown", e => { e.preventDefault(); if (mode === "play") jump(game); });
+$("pointBtn").addEventListener("pointerdown", e => { e.preventDefault(); if (mode === "play") point(game); });
+const KEY = { ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r", ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d" }, keys = { l: 0, r: 0, u: 0, d: 0 };
+addEventListener("keydown", e => {
+  if (KEY[e.code]) { keys[KEY[e.code]] = 1; if (mode === "play") e.preventDefault(); }
+  else if (e.code === "Escape" || e.code === "KeyP") mode === "pause" ? resume() : pause();
+  else if (e.repeat) return;
+  else if (mode === "play" && e.code === "Space") { e.preventDefault(); jump(game); }
+  else if (mode === "play" && e.code === "KeyE") point(game);
+});
+addEventListener("keyup", e => { if (KEY[e.code]) keys[KEY[e.code]] = 0; });
+addEventListener("blur", () => { keys.l = keys.r = keys.u = keys.d = 0; });
+$("playBtn").onclick = start; $("againBtn").onclick = start; $("homeBtn").onclick = home;
+$("pauseBtn").onclick = pause; $("resumeBtn").onclick = resume; $("quitBtn").onclick = home;
+$("soundBtn").onclick = () => { store.sound = !store.sound; showMenu(); if (store.sound) bark(); };
+$("shareBtn").onclick = () => navigator.share({ title: "Viki", text: `Viki a croqué ${game.eaten} poules : ${game.points} points ! Tu fais mieux ?`, url: location.href.split("#")[0] }).catch(() => { });
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+
+// ---------- Effets (positions dans le monde) ----------
+function feathers(x, y, kind, n) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = 60 + Math.random() * 170; parts.push({ f: kind, x, y: y - 20, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 50, r: a, vr: (Math.random() - .5) * 8, life: 1, max: 1 }); } }
+function dots(x, y, c, n, sp) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = sp * (.3 + Math.random()); parts.push({ c, x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, size: 2 + Math.random() * 3, life: .5, max: .5 }); } }
+const pop = (x, y, txt, c = "#fff", size = 20) => pops.push({ x, y, txt, c, size, t: 0 });
+const NAME = { s: "Gare aux pantoufles !", b: "Gare à la batte !", t: "Gare au taser !" };
+function handle(events) {
+  for (const e of events) {
+    if (e.type === "eat") { feathers(e.x, e.y, e.kind, e.kind === "g" ? 18 : 9); pop(e.x, e.y - 40, "+" + e.pts, e.kind === "g" ? "#ffd23f" : "#fff", 18 + e.combo * 3); cluck(e.combo); noise(.1, .12, 2500, "highpass"); }
+    else if (e.type === "hurt") {
+      shake = 1; dots(e.x, e.y - 25, "#ffd23f", 14, 220); navigator.vibrate?.(120);
+      if (e.by === "taser" || e.by === "shock") noise(.4, .3, 2600, "highpass"); else noise(.2, .4, 500);
+      beep(880, .3, "triangle", .13, -500, .05);
+    }
+    else if (e.type === "over") gameOver(e.by);
+    else if (e.type === "jump") beep(260, .18, "triangle", .1, 260);
+    else if (e.type === "point") { pop(e.x, e.y - 70, "À l’arrêt !", "#ffd23f", 28); beep(520, .12, "square", .06); beep(780, .3, "square", .06, 0, .12); }
+    else if (e.type === "ready") { pop(e.x, e.y - 85, "Arrêt prêt", "#ffd23f", 18); beep(700, .1, "sine", .1, 0, .15); beep(1050, .16, "sine", .1, 0, .25); }
+    else if (e.type === "bone") { pop(e.x, e.y - 40, "Miam, un os !", "#fff", 20); beep(600, .1, "sine", .12); beep(900, .2, "sine", .12, 0, .1); }
+    else if (e.type === "gold") beep(1300, .25, "sine", .08, 500);
+    else if (e.type === "man") { if (e.kind) banner = { txt: NAME[e.kind], t: 0 }; beep(200, .25, "sawtooth", .06, -60); }
+    else if (e.type === "throw") noise(.16, .12, 1500, "bandpass");
+    else if (e.type === "swing") noise(.2, .25, 900, "bandpass");
+    else if (e.type === "zap") noise(.4, .16, 3200, "highpass");
+  }
+}
+let banner = null;
+
+// ---------- Dessin ----------
+function shadow(x, y, r, a = .26) { ctx.fillStyle = `rgba(28,51,18,${a})`; ctx.beginPath(); ctx.ellipse(sx(x), sy(y), r * S, r * .3 * S, 0, 0, 7); ctx.fill(); }
+function spark(x0, y0, x1, y1, w = 5) {
+  const n = Math.max(3, Math.hypot(x1 - x0, y1 - y0) / (14 * S) | 0), p = [[x0, y0]];
+  for (let i = 1; i < n; i++) p.push([x0 + (x1 - x0) * i / n + (Math.random() - .5) * 16 * S, y0 + (y1 - y0) * i / n + (Math.random() - .5) * 16 * S]);
+  p.push([x1, y1]); ctx.lineJoin = "round";
+  for (const [c, l] of [["rgba(55,200,255,.65)", w * 2], ["#fff", w * .7]]) { ctx.strokeStyle = c; ctx.lineWidth = l * S; ctx.beginPath(); p.forEach(([a, b], i) => ctx[i ? "lineTo" : "moveTo"](a, b)); ctx.stroke(); }
+}
+function drawFence(f, i, t) {
+  put("fence" + i, f.x, f.y);
+  if (f.kind !== "shock") return;
+  const st = shockState(f, game.t), n = Math.round(f.w / 65);
+  if (st === "off" || (st === "warn" && Math.random() < .55)) return;
+  for (let j = 0; j < n; j++) { const x = f.x + j * 65, y = f.y - 54 + (j % 2) * 18; if (st === "on") spark(sx(x + 6), sy(y), sx(x + 59), sy(y), 3.5); else spark(sx(x + 24), sy(y), sx(x + 42), sy(y), 2); }
+}
+function drawHen(h, t) {
+  if (h.left < 3 && Math.sin(t * 22) > .3) return;
+  const mv = Math.hypot(h.vx, h.vy) > 12, frozen = game.freeze > 0, fly = h.scared && !frozen, hop = mv ? Math.abs(Math.sin(t * 13 + h.id)) : 0;
+  shadow(h.x, h.y, 17);
+  if (h.kind === "g") { ctx.fillStyle = `rgba(255,225,90,${.28 + .12 * Math.sin(t * 6)})`; ctx.beginPath(); ctx.arc(sx(h.x), sy(h.y - 22), 38 * S, 0, 7); ctx.fill(); }
+  put((fly ? "fly" : "hen") + h.kind, h.x + (frozen ? Math.sin(t * 45 + h.id) * .8 : 0), h.y, { flip: h.face, lift: hop * (fly ? 9 : 4), rot: fly ? Math.sin(t * 24 + h.id) * .09 : (h.go || mv ? 0 : Math.max(0, Math.sin(t * 5 + h.id)) * .22 * h.face) });
+  if (frozen) { ctx.font = `${20 * S}px "Titan One",sans-serif`; ctx.textAlign = "center"; label("!", sx(h.x), sy(h.y - 62), "#ffd23f"); }
+}
+function drawMan(m, t) {
+  const x = m.x, y = m.y, wob = m.moving ? Math.sin(t * 9 + m.id) : 0;
+  if (m.kind === "b" && (m.state === "wind" || m.state === "hit")) {   // zone du coup de batte
+    ctx.fillStyle = m.state === "hit" ? "rgba(226,59,46,.5)" : `rgba(226,59,46,${.12 + .25 * m.st / BAT_WINDUP})`;
+    ctx.beginPath(); const c = m.face < 0 ? Math.PI : 0; ctx.ellipse(sx(x), sy(y), BAT_REACH * S, BAT_REACH * S, 0, c - 1.75, c + 1.75); ctx.fill();
+  }
+  if (m.kind === "t" && m.state === "aim") {                           // il vise : la ligne reste où elle est
+    ctx.strokeStyle = `rgba(255,225,60,${.35 + .6 * m.st / TASER_AIM})`; ctx.lineWidth = 5 * S; ctx.setLineDash([14 * S, 9 * S]);
+    ctx.beginPath(); ctx.moveTo(sx(x), sy(y)); ctx.lineTo(sx(x + Math.cos(m.a) * TASER_REACH), sy(y + Math.sin(m.a) * TASER_REACH)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  shadow(x, y, 32);
+  const name = m.kind === "b" ? (m.state === "hit" || (m.state === "rest" && m.st < .3) ? "b0" : "b1") : m.kind === "t" ? "t1" : m.state === "rest" ? "s0" : "s1";
+  const lean = m.state === "wind" ? .12 * m.st / .6 * -m.face : m.state === "hit" ? .1 * m.face : 0;
+  put(name, x, y, { flip: -m.face, rot: wob * .06 + lean, lift: Math.abs(wob) * 5 });
+  if (m.kind === "t" && m.state === "zap") {
+    const x0 = sx(x + m.face * 74), y0 = sy(y - 76), x1 = sx(x + Math.cos(m.a) * TASER_REACH), y1 = sy(y + Math.sin(m.a) * TASER_REACH - 18);
+    spark(x0, y0, x1, y1, 6); spark(x0, y0, x1, y1, 3);
+  }
+}
+function drawViki(t, dt) {
+  const sp = Math.hypot(game.vx, game.vy), h = airHeight(game); stride += sp * dt * .017;
+  shadow(game.x, game.y, 46 - h * 14, .3);
+  const alpha = game.safe > 0 && game.alive && mode === "play" && Math.sin(t * 30) > .2 ? .4 : 1;
+  let n, o = { flip: game.face, alpha };
+  if (!game.alive) { n = "hurt"; o.rot = -.25 * game.face; }
+  else if (game.safe > 1.35 && game.lives < LIVES && sp > 60 && game.t > 2) n = "hurt";
+  else if (game.air > 0) { n = "jump"; o.lift = h * 52; o.rot = (.5 - game.air / .62) * .5 * game.face; }
+  else if (sp > 26) { const p = (1 - Math.cos(stride * 2)) / 2; n = (game.bite > 0 ? "eat" : "run") + Math.round(p * (RUN - 1)); o.lift = (1 - p) * 5; o.rot = Math.sin(stride * 2) * .045 * game.face; }
+  else if (game.bite > 0) n = "eat4"; else { n = game.freeze > 0 ? "point" : "stand"; o.sq = 1 + Math.sin(t * 5) * .008; }
+  put(n, game.x, game.y, o);
+  if (sp > 200 && !game.air && Math.random() < dt * 14) parts.push({ c: "#e8d2a0", x: game.x - game.face * 45, y: game.y, vx: -game.vx * .15, vy: -20, size: 4 + Math.random() * 3, life: .4, max: .4 });
+}
+function label(txt, x, y, c) { ctx.lineJoin = "round"; ctx.lineWidth = 6 * S; ctx.strokeStyle = "#2b130a"; ctx.strokeText(txt, x, y); ctx.fillStyle = c; ctx.fillText(txt, x, y); }
+function drawEffects(dt) {
+  parts = parts.filter(p => (p.life -= dt) > 0);
+  for (const p of parts) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .95; p.vy = p.vy * .95 + (p.f ? 70 * dt : 0);
+    ctx.globalAlpha = Math.min(1, p.life / p.max * 2);
+    if (p.f) { p.r += p.vr * dt; put("feather" + p.f, p.x, p.y, { rot: p.r }); }
+    else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), p.size * S, 0, 7); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = "center";
+  pops = pops.filter(p => (p.t += dt) < 1);
+  for (const p of pops) { ctx.globalAlpha = Math.min(1, 2 - p.t * 2); ctx.font = `${p.size * S}px "Titan One",sans-serif`; label(p.txt, sx(p.x), sy(p.y - p.t * 45), p.c); }
+  ctx.globalAlpha = 1;
+}
+// Une flèche au bord de l'écran montre la poule dorée ou un os, et les voisins qui arrivent.
+function arrow(x, y, c) {
+  const X = sx(x), Y = sy(y - 25), top = 96, bot = 130, m = 24;
+  if (X > 0 && X < W && Y > 0 && Y < H) return;
+  const ax = Math.max(m, Math.min(W - m, X)), ay = Math.max(top, Math.min(H - bot, Y));
+  ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(Y - ay, X - ax)); ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, -11); ctx.lineTo(-4, 0); ctx.lineTo(-9, 11); ctx.closePath();
+  ctx.lineWidth = 6; ctx.lineJoin = "round"; ctx.strokeStyle = "#2b130a"; ctx.stroke(); ctx.fillStyle = c; ctx.fill(); ctx.restore();
+}
+function camera(dt) {
+  const lim = (want, half, a, b) => b - a <= 2 * half ? (a + b) / 2 : Math.max(a + half, Math.min(b - half, want));
+  const Y = art.YARD, q = Math.min(1, dt * 6);
+  const tx = lim(game.x + game.vx * .16, W / 2 / S, -60, WORLD_W + 60), ty = lim(game.y + game.vy * .12 + 15, H / 2 / S, Y.y, WORLD_H + 150);
+  camX += (tx - camX) * q; camY += (ty - camY) * q;
+}
+function draw(t, dt) {
+  const Y = art.YARD;
+  ctx.fillStyle = "#215a2f"; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(SPR.yard.img, sx(Y.x), sy(Y.y), Y.w * S, Y.h * S);
+  const list = [[game.y, () => drawViki(t, dt)]];
+  game.fences.forEach((f, i) => list.push([f.y, () => drawFence(f, i, t)]));
+  for (const h of game.hens) list.push([h.y, () => drawHen(h, t)]);
+  for (const m of game.men) list.push([m.y, () => drawMan(m, t)]);
+  for (const b of game.bones) list.push([b.y, () => { shadow(b.x, b.y + 4, 24); put("bone", b.x, b.y, { lift: 12 + Math.sin(t * 4) * 4, rot: -.3 }); }]);
+  for (const s of game.slippers) list.push([s.y, () => { shadow(s.x, s.y, 14); put("slipper", s.x, s.y, { lift: 22 + 34 * s.life / s.max, rot: t * 12 * Math.sign(s.vx || 1) }); }]);
+  list.sort((a, b) => a[0] - b[0]); for (const l of list) l[1]();
+  drawEffects(dt);
+  if (mode === "play") {
+    for (const h of game.hens) if (h.kind === "g") arrow(h.x, h.y, "#ffd23f");
+    for (const b of game.bones) arrow(b.x, b.y, "#fff");
+    for (const m of game.men) arrow(m.x, m.y, "#e23b2e");
+    if (pid !== null) { ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.arc(ox, oy, R, 0, 7); ctx.fill(); ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.beginPath(); ctx.arc(ox + dir.x * R * .7, oy + dir.y * R * .7, 24, 0, 7); ctx.fill(); }
+  }
+  if (banner && (banner.t += dt) < 2.2) {
+    ctx.save(); ctx.globalAlpha = Math.min(1, banner.t * 5, (2.2 - banner.t) * 3); ctx.textAlign = "center"; ctx.font = `${Math.min(34, W / 13)}px "Titan One",sans-serif`;
+    ctx.lineJoin = "round"; ctx.lineWidth = 9; ctx.strokeStyle = "#2b130a"; const y = Math.max(130, H * .24); ctx.strokeText(banner.txt, W / 2, y); ctx.fillStyle = "#fff3d6"; ctx.fillText(banner.txt, W / 2, y); ctx.restore();
+  }
+}
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0), t = now / 1000; last = now;
+  if (game && SPR.yard) {
+    if (mode === "play") {
+      const kx = keys.r - keys.l, ky = keys.d - keys.u;
+      handle(step(game, kx || ky ? { x: kx, y: ky } : dir, dt)); updateHud();
+    }
+    const still = mode === "pause";
+    camera(still ? 0 : dt);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.save();
+    if (shake > 0) { ctx.translate((Math.random() - .5) * 14 * shake, (Math.random() - .5) * 14 * shake); shake = Math.max(0, shake - dt * 3); }
+    draw(still ? 0 : t, still ? 0 : dt);
+    ctx.restore();
+  }
+  requestAnimationFrame(frame);
+}
+showMenu();
+requestAnimationFrame(t => { last = t; frame(t); });
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
+</script>
+</body>
+</html>
