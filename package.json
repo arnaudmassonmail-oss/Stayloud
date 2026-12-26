@@ -1,6 +1,6 @@
 {
   "name": "music-radar-backend-v2",
-  "version": "7.68.0",
+  "version": "7.69.0",
   "private": true,
   "type": "module",
   "scripts": {

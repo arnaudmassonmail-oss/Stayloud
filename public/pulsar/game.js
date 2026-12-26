@@ -12,6 +12,8 @@
 // vaisseau d'une bulle qui arrête tout pendant quelques secondes, en rétrécissant jusqu'à disparaître.
 // Un ennemi qu'on laisse passer explose en touchant le bas de l'écran : ses débris partent vers le haut
 // et les côtés, et chaque débris qui touche le vaisseau fait perdre de l'énergie.
+// Des bombes tombent du dessus vers l'endroit où l'on se trouve : une zone rouge marque l'impact,
+// il faut en sortir avant qu'elle explose.
 
 export const WORLD_W = 100;
 export const SHIP_R = 3.2, SHIP_SPEED = 135;
@@ -25,8 +27,12 @@ export const BUBBLE_TIME = 6, BUBBLE_R_MAX = 10, BUBBLE_R_MIN = 5, BUBBLE_WARN =
 export const PICKUP_GAP = 12;             // au moins 12 s entre deux objets
 export const PICKUP_CHANCE = { enemy: 0.05, boss: 0.3 };
 export const PICKUP_R = 2.6;
+// Bombes : délai avant l'impact, rayon de l'explosion et fréquence, selon le niveau.
+export const bombFuse = level => Math.max(1.35, 2.5 - 0.11 * (level - 1));      // secondes pour se mettre à l'abri
+export const bombRadius = level => Math.min(19, 11 + 0.8 * (level - 1));
+export const bombGap = level => Math.max(2.8, 9 - 0.7 * (level - 1));        // secondes entre deux bombes
 export const bubbleRadius = g => g.bubble > 0 ? BUBBLE_R_MIN + (BUBBLE_R_MAX - BUBBLE_R_MIN) * g.bubble / BUBBLE_TIME : 0;
-export const DAMAGE = { shot: 10, debris: 8, ram: 20, ramTank: 35, ramBoss: 35 };
+export const DAMAGE = { shot: 10, debris: 8, bomb: 25, ram: 20, ramTank: 35, ramBoss: 35 };
 // Débris d'un ennemi qui touche le bas : nombre de morceaux (une forteresse en lâche bien plus) et vitesse.
 export const debrisCount = (type, level) => (type === "tank" ? 14 : 6) + Math.min(4, Math.floor((level - 1) / 2));
 export const DEBRIS_SPEED = [28, 48];
@@ -118,9 +124,9 @@ export function bossPatterns(level) {
 
 export function createGame(seed = Date.now(), h = 160, theme = "space") {
   return {
-    seed, rand: rng(seed), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
+    seed, rand: rng(seed), bombRand: rng(seed ^ 0x5bd1e995), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
     energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
-    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
+    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0, bombs: [], bombCool: 6, bombHits: 0,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
 }
@@ -272,6 +278,31 @@ export function escape(g, e) {
   g.events.push({ type: "escape", x: e.x, y, kind: e.type, r: e.r });
 }
 
+// Une bombe vise l'endroit où se trouve le vaisseau (à peu près), et tombe du haut de l'écran.
+export function dropBomb(g, x, y) {
+  const L = g.level, r = bombRadius(L);
+  const bx = x ?? Math.max(r * 0.5, Math.min(WORLD_W - r * 0.5, g.x + (g.bombRand() - 0.5) * 14));
+  const by = y ?? Math.max(g.h * 0.45, Math.min(g.h - 6, g.y + (g.bombRand() - 0.5) * 12));
+  const b = { id: ++g.id, x: bx, y: by, r, fuse: bombFuse(L), t: 0 };
+  g.bombs.push(b);
+  g.events.push({ type: "bomb-drop", x: bx, y: by, r });
+  return b;
+}
+function bombBlast(g, b) {
+  b.done = true;
+  const hit = near(b, g, b.r) && g.alive;
+  g.events.push({ type: "bomb", x: b.x, y: b.y, r: b.r, hit });
+  // les ennemis pris dans l'explosion sont détruits (pas les forteresses)
+  for (const e of g.enemies) if (!e.dead && e.type !== "tank" && near(e, b, b.r + e.r * 0.5)) {
+    e.dead = true; g.kills++; g.score += TYPES[e.type].pts * g.level;
+    g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r });
+  }
+  if (!hit) return;
+  if (g.bubble > 0) { g.events.push({ type: "parry", x: g.x, y: g.y, bubble: true }); return; }
+  g.inv = 0;                                                       // l'explosion touche toujours
+  if (hurt(g, DAMAGE.bomb, g.x, g.y)) g.bombHits++;
+}
+
 const near = (a, b, r) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < r * r;
 
 export function step(g, dt) {
@@ -306,6 +337,13 @@ export function step(g, dt) {
     while (g.spawnAcc >= 1) { g.spawnAcc--; spawn(g); }
   }
   if (g.boss) updateBoss(g, dt);
+  // Bombes : pendant la vague et le combat, pas pendant le répit.
+  if (g.phase !== "rest") { g.bombCool -= dt; if (g.bombCool <= 0) { dropBomb(g); g.bombCool = bombGap(g.level) * (0.8 + 0.4 * g.bombRand()); } }
+  for (const b of g.bombs) {
+    b.t += dt;
+    if (b.t >= b.fuse && !b.done) bombBlast(g, b);
+  }
+  g.bombs = g.bombs.filter(b => !b.done);
 
   for (const b of g.bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
   for (const s of g.shots) {

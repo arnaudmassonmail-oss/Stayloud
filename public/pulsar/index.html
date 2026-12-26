@@ -163,45 +163,61 @@ function noise(dur = 0.3, vol = 0.2, freq = 1200) {
   f.type = "lowpass"; f.frequency.value = freq; s.buffer = b; g.gain.value = vol;
   s.connect(f).connect(g).connect(a.destination); s.start();
 }
-// Explosion « boom » : un grave profond, légèrement saturé pour qu'il s'entende même sur le petit
-// haut-parleur d'un téléphone (la saturation crée des harmoniques entre 150 et 500 Hz que l'oreille
-// entend comme un grave), un grondement sourd filtré bas, et une longue queue qui résonne.
-// Pas d'aigu : c'est l'aigu court qui donnait l'impression d'un ballon qui éclate.
-// size : 1 pour un petit ennemi, jusqu'à 3 pour un gros. Le ciel est un peu plus sourd que l'espace.
-let noiseBuf = null, lastBoom = 0, shaper = null;
-function whiteNoise(a) {
-  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate * 3, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-  return noiseBuf;
+// Explosion : une vraie détonation en quatre temps.
+//  1. le claquement : un coup de bruit très court et saturé, qui donne l'impact ;
+//  2. le boom : un grave profond saturé, pour s'entendre même sur un haut-parleur de téléphone ;
+//  3. le corps : du bruit « brun » (grave et granuleux, celui des explosions et du tonnerre), qui roule et s'assourdit ;
+//  4. l'écho : la détonation qui résonne au loin pendant une à deux secondes.
+// size : 1 pour un petit ennemi, jusqu'à 3 pour un gros ou une bombe. Le ciel sonne un peu plus sourd que l'espace.
+let brownBuf = null, lastBoom = 0, shaper = null, echo = null;
+function brownNoise(a) {                                          // bruit brun : chaque valeur part de la précédente
+  if (!brownBuf) {
+    brownBuf = a.createBuffer(1, a.sampleRate * 3, a.sampleRate); const d = brownBuf.getChannelData(0); let v = 0;
+    for (let i = 0; i < d.length; i++) { v = (v + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = v * 3.5; }
+  }
+  return brownBuf;
 }
-function drive(a) {                                               // saturation douce (tanh)
-  if (!shaper) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 4) / Math.tanh(4); } shaper = c; }
+function drive(a, amount = 4) {                                   // saturation douce (tanh)
+  if (!shaper) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * amount) / Math.tanh(amount); } shaper = c; }
   const w = a.createWaveShaper(); w.curve = shaper; w.oversample = "2x"; return w;
 }
-function rumble(a, t, dur, vol, f0, f1, attack = 0.02) {          // grondement : bruit filtré bas qui s'assourdit
+function echoBus(a) {                                             // écho : deux retards qui se renvoient le son, de plus en plus sourd
+  if (echo && echo.ctx === a) return echo.input;
+  const input = a.createGain(), d1 = a.createDelay(1), d2 = a.createDelay(1), fb = a.createGain(), lp = a.createBiquadFilter(), out = a.createGain();
+  d1.delayTime.value = 0.13; d2.delayTime.value = 0.29; fb.gain.value = 0.42; lp.type = "lowpass"; lp.frequency.value = 600; out.gain.value = 0.55;
+  input.connect(d1); d1.connect(lp); lp.connect(d2); d2.connect(fb); fb.connect(d1); lp.connect(out); d2.connect(out); out.connect(a.destination);
+  echo = { ctx: a, input }; return input;
+}
+function layer(a, t, dur, vol, f0, f1, attack, dest, rate = 1) {  // bruit brun filtré bas qui s'assourdit
   const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-  s.buffer = whiteNoise(a); f.type = "lowpass"; f.Q.value = 1.1;
+  s.buffer = brownNoise(a); s.playbackRate.value = rate; f.type = "lowpass"; f.Q.value = 0.9;
   f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f).connect(g).connect(a.destination); s.start(t, Math.random() * 2); s.stop(t + dur + 0.05);
+  s.connect(f).connect(g); g.connect(a.destination); if (dest) g.connect(dest);
+  s.start(t, Math.random() * 1.8); s.stop(t + dur + 0.05);
 }
 function explode(size = 1, theme = "space") {
   if (!store.sound) return; const a = audio(); if (!a) return;
   const now = a.currentTime;
   if (now - lastBoom < 0.07 && size < 2) return;                 // plusieurs à la fois : une seule explosion
   lastBoom = now;
-  const sky = theme === "sky", k = Math.min(3, size), t = now, V = 0.55;   // V : volume général des explosions
-  const dur = 0.55 + 0.25 * k;                                     // 0,8 s pour un petit, 1,3 s pour un gros
-  // le boom : grave profond saturé, puis filtré pour ne garder que le bas
+  const sky = theme === "sky", k = Math.min(3, size), t = now, V = 0.6;   // V : volume général des explosions
+  const dur = 0.7 + 0.35 * k, ech = echoBus(a);                    // 1 s pour un petit, 1,75 s pour un gros
+  // 1. claquement
+  const c = a.createBufferSource(), cf = a.createBiquadFilter(), cs = drive(a), cg = a.createGain();
+  c.buffer = brownNoise(a); c.playbackRate.value = 4; cf.type = "lowpass"; cf.frequency.value = sky ? 1500 : 1900;
+  cg.gain.setValueAtTime(0.0001, t); cg.gain.exponentialRampToValueAtTime((0.35 + 0.1 * k) * V, t + 0.004); cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  c.connect(cs).connect(cf).connect(cg).connect(a.destination); cg.connect(ech); c.start(t, Math.random()); c.stop(t + 0.12);
+  // 2. boom grave saturé
   const o = a.createOscillator(), pre = a.createGain(), sh = drive(a), lp = a.createBiquadFilter(), g = a.createGain();
-  o.type = "sine"; o.frequency.setValueAtTime(95 - k * 8, t); o.frequency.exponentialRampToValueAtTime(32, t + dur * 0.7);
-  pre.gain.value = 2.2; lp.type = "lowpass"; lp.frequency.setValueAtTime(sky ? 420 : 520, t); lp.frequency.exponentialRampToValueAtTime(120, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.2 + 0.06 * k) * V, t + 0.018); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.type = "sine"; o.frequency.setValueAtTime(85 - k * 7, t); o.frequency.exponentialRampToValueAtTime(30, t + dur * 0.6);
+  pre.gain.value = 2.5; lp.type = "lowpass"; lp.frequency.setValueAtTime(sky ? 380 : 460, t); lp.frequency.exponentialRampToValueAtTime(90, t + dur * 0.8);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.24 + 0.07 * k) * V, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.8);
   o.connect(pre).connect(sh).connect(lp).connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
-  // grondement sourd, puis la queue qui résonne
-  rumble(a, t, dur * 0.9, (0.34 + 0.1 * k) * V, sky ? 650 : 850, 70, 0.025);
-  rumble(a, t + 0.04, dur * 1.25, (0.16 + 0.06 * k) * V, 260, 50, 0.08);
-  // gros ennemis : une seconde détonation, plus sourde, juste après
-  if (k >= 2) rumble(a, t + 0.13, dur * 0.8, (0.22 + 0.05 * k) * V, 500, 60, 0.03);
+  // 3. corps qui roule (bruit brun), avec une seconde vague pour les gros
+  layer(a, t + 0.005, dur, (0.55 + 0.18 * k) * V, sky ? 900 : 1100, 60, 0.02, ech, 1);
+  layer(a, t + 0.05, dur * 1.3, (0.3 + 0.1 * k) * V, 300, 40, 0.12, null, 0.6);
+  if (k >= 2) layer(a, t + 0.16, dur * 0.9, (0.3 + 0.08 * k) * V, 700, 50, 0.03, ech, 0.8);
 }
 
 // ---------- État ----------
@@ -335,6 +351,16 @@ function handle(events) {
     else if (e.type === "bubble-end") {
       burst(X(game.x), Y(game.y), ["#6ab8ff", "#ffffff"], 18, 160, 0.4, 2.5); beep(600, 0.2, "sine", 0.06, -400);
     } else if (e.type === "pickup-drop") beep(1100, 0.1, "sine", 0.04, 400);
+    else if (e.type === "bomb-drop") {                             // sifflement de la bombe qui tombe
+      beep(1500, 0.9, "sine", 0.03, -900); beep(1480, 0.9, "sine", 0.02, -880, 0.05);
+      pops.push({ x: X(e.x), y: Y(e.y) - e.r * S - 14, t: 0, txt: "BOMBE !", c: "#ff5a3c" });
+    } else if (e.type === "bomb") {                                // explosion de la bombe : gros boom, onde de choc, éclats
+      const x = X(e.x), y = Y(e.y), R = e.r * S;
+      burst(x, y, ["#ff9a3c", "#ffd23f", "#ffffff", "#ff3b3b"], 60, 300, 0.9, 3.5);
+      blasts.push({ x, y, t: 0, r: R, full: true });
+      explode(3, game.theme); shake = Math.max(shake, 0.7);
+      if (navigator.vibrate && e.hit) navigator.vibrate([80, 30, 120]);
+    }
     else if (e.type === "escape") {                                // ennemi manqué : explosion au ras du bas
       const big = e.kind === "tank", x = X(e.x), y = Y(e.y);
       burst(x, y, ["#ff9a3c", "#ffd23f", "#ffffff", COLORS[e.kind]], big ? 50 : 24, big ? 280 : 200, big ? 0.9 : 0.6, 3);
@@ -492,7 +518,44 @@ function drawBoss(b, t) {
   ctx.restore();
 }
 function bulletColor(level) { return level >= 9 ? "#ff4fa3" : level >= 5 ? "#ffd23f" : "#4cf2ff"; }
+// Bombe : au sol, une zone rouge qui se remplit et clignote de plus en plus vite ;
+// au-dessus, la bombe qui tombe du haut de l'écran et grossit en approchant.
+function drawBombZones(t) {
+  for (const b of game.bombs) {
+    const k = Math.min(1, b.t / b.fuse), x = X(b.x), y = Y(b.y), R = b.r * S;
+    const blink = 0.55 + 0.45 * Math.sin(t * (6 + 30 * k * k));
+    ctx.fillStyle = `rgba(255,40,40,${0.10 + 0.16 * k * blink})`; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
+    ctx.fillStyle = `rgba(255,70,40,${0.18 + 0.22 * k})`; ctx.beginPath(); ctx.arc(x, y, R * k, 0, 7); ctx.fill();   // remplissage = temps écoulé
+    ctx.strokeStyle = `rgba(255,${k > 0.75 ? 230 : 70},60,${0.6 + 0.4 * blink})`; ctx.lineWidth = 3;
+    ctx.setLineDash([10, 7]); ctx.lineDashOffset = -t * 30; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,90,60,.8)";       // viseur
+    ctx.beginPath(); ctx.moveTo(x - R * 0.3, y); ctx.lineTo(x + R * 0.3, y); ctx.moveTo(x, y - R * 0.3); ctx.lineTo(x, y + R * 0.3); ctx.stroke();
+  }
+}
+function drawBombs(t) {
+  for (const b of game.bombs) {
+    const k = Math.min(1, b.t / b.fuse), x = X(b.x), y0 = -30, y = y0 + (Y(b.y) - y0) * k * k;   // accélère en tombant
+    const sz = S * (2.2 + 1.6 * k);
+    ctx.save(); ctx.translate(x, y);
+    if (game.theme === "sky") {                                    // vraie bombe d'avion, ailettes en haut
+      ctx.fillStyle = "#3b4048"; ctx.beginPath(); ctx.ellipse(0, 0, sz * 0.75, sz * 1.7, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#5a616b"; ctx.beginPath(); ctx.ellipse(-sz * 0.25, -sz * 0.2, sz * 0.25, sz * 1.1, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#2a2e34"; ctx.fillRect(-sz * 1.05, -sz * 2.1, sz * 2.1, sz * 0.35); ctx.fillRect(-sz * 0.12, -sz * 2.4, sz * 0.24, sz * 0.9);
+      ctx.fillStyle = "#e0b43c"; ctx.fillRect(-sz * 0.75, sz * 0.5, sz * 1.5, sz * 0.25);        // bande jaune
+    } else {                                                       // mine à plasma qui pulse
+      ctx.shadowColor = "#ff3b5a"; ctx.shadowBlur = 16;
+      const gr = ctx.createRadialGradient(0, 0, 1, 0, 0, sz * 1.4);
+      gr.addColorStop(0, "#fff"); gr.addColorStop(0.35, "#ff6a6a"); gr.addColorStop(1, "#7a0f2a");
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, sz * 1.25, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#ffd0d0"; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) { const a = i * 1.047 + t * 3; ctx.beginPath(); ctx.moveTo(Math.cos(a) * sz * 1.25, Math.sin(a) * sz * 1.25); ctx.lineTo(Math.cos(a) * sz * 1.9, Math.sin(a) * sz * 1.9); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+  ctx.shadowBlur = 0;
+}
 function drawGame(t) {
+  drawBombZones(t);
   if (game.boss) drawBoss(game.boss, t);
   for (const e of game.enemies) drawEnemy(e, t);
   const bc = bulletColor(game.level);
@@ -533,6 +596,7 @@ function drawGame(t) {
     ctx.beginPath(); ctx.arc(x, y, r * 1.55, t * 4, t * 4 + 4.2); ctx.stroke();
   }
   ctx.shadowBlur = 0;
+  drawBombs(t);
   if (game.alive) {
     drawShip(X(game.x), Y(game.y), t, game.inv > 0);
     if (game.bubble > 0) {                                         // bulle : rétrécit, puis clignote avant de disparaître
@@ -561,6 +625,14 @@ function drawEffects(dt) {
   blasts = blasts.filter(b => (b.t += dt) < 0.45);               // onde de choc orange au ras du bas
   for (const b of blasts) {
     const k = b.t / 0.45;
+    if (b.full) {                                                  // explosion de bombe : boule de feu, puis anneau
+      const gr = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r * (0.6 + 0.6 * k));
+      gr.addColorStop(0, `rgba(255,255,220,${1 - k})`); gr.addColorStop(0.4, `rgba(255,170,60,${0.9 * (1 - k)})`); gr.addColorStop(1, "rgba(255,60,30,0)");
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.6 + 0.6 * k), 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(255,220,160,${1 - k})`; ctx.lineWidth = 5 * (1 - k) + 1;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.5 + 0.9 * k), 0, 7); ctx.stroke();
+      continue;
+    }
     ctx.strokeStyle = `rgba(255,154,60,${1 - k})`; ctx.lineWidth = 4 * (1 - k) + 1;
     ctx.beginPath(); ctx.arc(b.x, b.y, 8 + k * b.r, Math.PI, 2 * Math.PI); ctx.stroke();
   }
