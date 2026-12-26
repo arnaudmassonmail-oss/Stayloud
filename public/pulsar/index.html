@@ -231,7 +231,7 @@ function showMenu() {
   $("themeSpace").classList.toggle("on", !sky); $("themeSky").classList.toggle("on", sky);
   $("themeSpace").setAttribute("aria-checked", !sky); $("themeSky").setAttribute("aria-checked", sky);
   $("menuSub").textContent = sky ? "Votre avion de chasse tire tout seul. Eux aussi. À vous d'esquiver." : "Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.";
-  $("menuBoss").innerHTML = sky ? "⚓ <b>Mer, campagne, jungle, désert</b> : une cible à détruire" : "👹 <b>Nébuleuse, planètes, astéroïdes, trou noir</b> : un monstre à battre";
+  $("menuBoss").innerHTML = sky ? "⚓ <b>Mer, campagne, jungle, désert</b> : une cible à détruire" : "👹 <b>Nébuleuses, planète, trou noir</b> : un monstre à battre";
 }
 
 // ---------- Commandes : glisser n'importe où (déplacement relatif), ou flèches ----------
@@ -343,7 +343,7 @@ function handle(events) {
 const sky = () => (game ? game.theme : store.theme) === "sky";
 // Le décor change à chaque niveau : 4 paysages dans le ciel, 4 décors dans l'espace.
 const SCENE_LABELS = { sea: "🌊 Mer", land: "🌾 Campagne", jungle: "🌴 Jungle", desert: "🏜️ Désert",
-  nebula: "🌌 Nébuleuse", planets: "🪐 Planètes", asteroids: "☄️ Astéroïdes", blackhole: "🕳️ Trou noir" };
+  fire: "🔥 Nébuleuse de feu", planet: "🪐 Planète bleue", pillars: "🌌 Piliers violets", blackhole: "🕳️ Trou noir" };
 function drawBackground(dt, speed, t) {
   const level = game ? game.level : 1;
   if (sky()) {

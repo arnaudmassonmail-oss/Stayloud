@@ -99,7 +99,7 @@ export const SKY_BOSSES = [
   { name: "Le Camp de la jungle", terrain: "jungle" },
   { name: "La Base du désert", terrain: "desert" },
 ];
-export const SPACE_SCENES = ["nebula", "planets", "asteroids", "blackhole"];
+export const SPACE_SCENES = ["fire", "planet", "pillars", "blackhole"];
 export const terrain = level => SKY_BOSSES[(Math.max(1, level) - 1) % SKY_BOSSES.length].terrain;
 export const spaceScene = level => SPACE_SCENES[(Math.max(1, level) - 1) % SPACE_SCENES.length];
 // Le décor d'un niveau, quel que soit le thème.

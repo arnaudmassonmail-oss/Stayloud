@@ -221,10 +221,10 @@ test("pulsar: two settings, space or sky, with the very same rules", () => {
 
 test("pulsar: at least four sceneries per setting, changing with each level", () => {
   assert.deepEqual([1, 2, 3, 4, 5].map(terrain), ["sea", "land", "jungle", "desert", "sea"]);
-  assert.deepEqual([1, 2, 3, 4, 5].map(spaceScene), ["nebula", "planets", "asteroids", "blackhole", "nebula"]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(spaceScene), ["fire", "planet", "pillars", "blackhole", "fire"]);
   assert.ok(SKY_BOSSES.length >= 4 && SPACE_SCENES.length >= 4);
   assert.equal(new Set(SKY_BOSSES.map(b => b.terrain)).size, SKY_BOSSES.length, "one target per sky scenery");
-  assert.equal(scenery("sky", 3), "jungle"); assert.equal(scenery("space", 2), "planets");
+  assert.equal(scenery("sky", 3), "jungle"); assert.equal(scenery("space", 2), "planet");
   assert.equal(SKY_BOSSES.find(b => b.terrain === "desert").name, "La Base du désert");
 });
 
