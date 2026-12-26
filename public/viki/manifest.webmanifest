@@ -1,7 +1,7 @@
 {
   "name": "Viki – la terreur des poules",
   "short_name": "Viki",
-  "description": "Viki, braque allemand, croque toutes les poules du jardin en évitant les voisins.",
+  "description": "Viki, braque allemand, court et croque toutes les poules en évitant les voisins.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

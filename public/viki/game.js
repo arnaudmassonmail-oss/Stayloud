@@ -1,228 +1,92 @@
-// VIKI : logique du jeu, sans dessin ni navigateur (testée dans tests/viki.test.js).
-// Vue du jardin : Viki se déplace librement (x vers la droite, y vers le bas) et croque les poules.
-// Trois sortes de voisins l'attaquent : pantoufles (de loin), batte (de près), taser (en ligne droite).
-// Sauter fait passer au-dessus des clôtures et des pantoufles, mais pas de la batte ni du taser.
-
-export const WORLD_W = 1000, WORLD_H = 1300;
-export const VIKI_SPEED = 255, LIVES = 3, SAFE_TIME = 1.8;
-export const JUMP_TIME = 0.62, JUMP_WAIT = 0.35;
-export const POINT_NEED = 8, POINT_TIME = 3.5;      // l'arrêt : toutes les 8 poules, elles se figent
-export const HENS = {
-  w: { points: 1, speed: 80, name: "blanche" }, r: { points: 2, speed: 110, name: "rousse" },
-  k: { points: 5, speed: 145, name: "noire" }, g: { points: 20, speed: 175, name: "dorée" },
-};
-export const HEN_COUNT = 8, GOLD_TIME = 12, COMBO_TIME = 2.2, MAX_COMBO = 5;
-export const HENS_PER_LEVEL = 8, BONE_EVERY = 20;
-export const TEAM = ["s", "b", "t", "s", "b", "t", "s"];   // ordre d'arrivée des voisins, un par niveau
-export const BAT_REACH = 88, BAT_WINDUP = 0.6, THROW_WINDUP = 0.6;
-export const TASER_REACH = 250, TASER_AIM = 0.85, TASER_ON = 0.4;
-export const SHOCK_OFF = 1.8, SHOCK_WARN = 0.6, SHOCK_ON = 1.4;
-
+// VIKI : logique de la course, sans dessin ni navigateur (testée dans tests/viki.test.js).
+// Viki court toute seule vers la droite (x = distance). y = hauteur des pattes au-dessus du sol.
+// On saute (deux fois de suite possible) ou on se baisse. Chaque danger est une boîte :
+// de x à x+w, et de lo à hi en hauteur. Il se passe toujours d'une seule façon simple.
+export const LIVES = 3, SAFE_TIME = 1.7, GRAV = 1900, JUMP_V = 720, JUMP2_V = 640;
+export const V0 = 275, V1 = 490, HALF = 28, TALL = 78, LOW = 46, DUCK_TIME = 0.62;
+export const HENS = { w: 1, r: 2, k: 5, g: 20 }, COMBO_TIME = 2, MAX_COMBO = 5, BONE_EVERY = 25;
+export const THROW_AT = 340, SLIP_K = 0.45;         // la pantoufle part à cette distance du point de rencontre
 export function rng(seed) {
   let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-export function segDist(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay, k = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-  return Math.hypot(px - ax - k * dx, py - ay - k * dy);
-}
-
+export const topSpeed = t => V0 + (V1 - V0) * (1 - Math.exp(-t / 75));
 export function createGame(seed = Date.now()) {
-  const g = {
-    seed, rand: rng(seed), t: 0, alive: true, lives: LIVES, points: 0, eaten: 0, level: 1,
-    x: WORLD_W / 2, y: WORLD_H / 2, vx: 0, vy: 0, face: 1, air: 0, jumpWait: 0, safe: 1.5, bite: 0,
-    combo: 0, comboT: 0, charge: 0, freeze: 0, id: 0, goldIn: 14,
-    fences: [], hens: [], men: [], slippers: [], bones: [], events: [],
-  };
-  makeFences(g);
-  while (g.hens.length < HEN_COUNT) spawnHen(g);
-  spawnMan(g);
-  return g;
+  const g = { rand: rng(seed), t: 0, x: 0, y: 0, vy: 0, jumps: 0, duck: 0, hold: false, speed: V0, alive: true, lives: LIVES, safe: 0, points: 0, eaten: 0, combo: 0, comboT: 0, bite: 0, prey: "w", id: 0, n: 0, nextX: 620, bones: 0, els: [], events: [] };
+  fill(g); return g;
 }
+const add = (g, e) => { e.id = ++g.id; g.els.push(e); return e; };
+function hen(g, x, h) {
+  const k = g.rand(), hard = Math.min(1, g.t / 60);
+  add(g, { type: "hen", x, h, kind: h > 180 && k < 0.22 ? "g" : k < 0.08 + 0.17 * hard ? "k" : k < 0.45 ? "r" : "w" });
+}
+export const KINDS = ["barbed", "low", "bat", "shock", "high", "taser"];
+export function spawn(g) {
+  const r = g.rand, x = g.nextX, v = topSpeed(g.t + 2), hard = Math.min(1, g.t / 80);
+  const kind = g.n < 2 ? "barbed" : g.n < KINDS.length + 1 ? KINDS[g.n - 1] : KINDS[(r() * KINDS.length) | 0]; g.n++;   // d'abord un par un
+  let w = 0;
+  if (kind === "barbed" || kind === "shock") { w = v > 350 && r() < 0.45 ? 104 : 52; add(g, { type: kind, danger: 1, x, w, lo: 0, hi: 40, phase: r() * 3 }); }
+  if (kind === "taser") { w = 90; add(g, { type: "taser", danger: 1, x, w, lo: 0, hi: 34, man: x + w + 55 }); }
+  if (kind === "bat") { w = 60; add(g, { type: "bat", danger: 1, x, w, lo: 56, hi: 100, man: x + w + 12 }); }
+  if (kind === "low" || kind === "high") add(g, { type: "slipper", danger: 1, meet: x, x, w: 0, lo: kind === "low" ? 6 : 60, hi: kind === "low" ? 34 : 92, high: kind === "high", man: x + 158 });
+  const over = kind !== "bat" && kind !== "high", mid = x + w / 2;
+  if (over && r() < 0.75) { const d = v * 0.24; hen(g, mid - d, 62); hen(g, mid, 105); hen(g, mid + d, 62); }   // un arc à croquer en sautant
+  const gap = v * (1.75 - 0.5 * hard + r() * 0.55), free = x + w + gap * 0.42, k = r();
+  if (g.eaten >= (g.bones + 1) * BONE_EVERY) { g.bones++; add(g, { type: "bone", x: free + 60, h: 95 }); }
+  else if (k < 0.5) for (let i = 0; i < 3; i++) hen(g, free + i * 62, 0);
+  else if (k < 0.8) { hen(g, free + 40, 200); hen(g, free + 105, 215); }                                         // double saut
+  else hen(g, free + 60, 100);
+  g.nextX = x + w + gap;
+}
+function fill(g) { while (g.nextX < g.x + 1000) spawn(g); }
 
-// Une clôture par rangée : barbelés et clôtures électriques alternés, toujours de quoi passer des deux côtés.
-function makeFences(g) {
-  const kinds = g.rand() < 0.5 ? ["barbed", "shock"] : ["shock", "barbed"];
-  [230, 440, 650, 860, 1070].forEach((y, i) => {
-    const w = 130 + 65 * Math.floor(g.rand() * 3);
-    let x = 110 + g.rand() * (WORLD_W - 220 - w);
-    if (i === 2) x = g.rand() < 0.5 ? 90 : WORLD_W - 90 - w;     // le milieu reste libre au départ
-    g.fences.push({ kind: kinds[i % 2], x, y: y + (i === 2 ? 0 : (g.rand() - 0.5) * 60), w, phase: g.rand() * 3 });
-  });
+export function press(g) {
+  if (!g.alive || g.jumps >= 2) return false;
+  g.vy = g.jumps ? JUMP2_V : JUMP_V; g.jumps++; g.duck = 0; g.hold = true; g.jumpT = g.t;
+  g.events.push({ type: "jump", n: g.jumps }); return true;
 }
-// État d'une clôture électrique : "off" (on passe), "warn" (elle grésille), "on" (elle fait mal).
-export function shockState(f, t) {
-  const p = (t + f.phase) % (SHOCK_OFF + SHOCK_WARN + SHOCK_ON);
-  return p < SHOCK_OFF ? "off" : p < SHOCK_OFF + SHOCK_WARN ? "warn" : "on";
+export function release(g) { if (g.hold && g.vy > 260) g.vy = 260; g.hold = false; }     // saut court si on relâche vite
+export function duck(g) {
+  if (!g.alive) return; g.hold = false;
+  if (g.y > 0 && g.jumps === 1 && g.t - g.jumpT < 0.16) { g.y = 0; g.vy = 0; g.jumps = 0; }   // on glissait vers le bas, pas un saut
+  if (g.y > 0) g.vy = -1100;
+  if (g.y === 0) { g.vy = 0; g.jumps = 0; }
+  g.duck = DUCK_TIME; g.events.push({ type: "duck" });
 }
+export const shockOn = (e, t) => (t + e.phase) % 3 > 1.5, shockWarn = (e, t) => { const p = (t + e.phase) % 3; return p > 1 && p <= 1.5; };
+export const slipX = (e, x) => e.meet + (e.meet - x) * SLIP_K;
 
-export function spawnHen(g, kind) {
-  const r = g.rand, dark = Math.min(0.3, 0.04 * g.level), red = Math.min(0.45, 0.15 + 0.05 * g.level), k = r();
-  const h = { id: ++g.id, kind: kind || (k < dark ? "k" : k < dark + red ? "r" : "w"), x: 0, y: 0, vx: 0, vy: 0, face: 1, turn: 0, scared: false, left: Infinity };
-  for (let i = 0; i < 20; i++) { h.x = 60 + r() * (WORLD_W - 120); h.y = 60 + r() * (WORLD_H - 120); if (dist(h, g) > 260) break; }
-  if (h.kind === "g") h.left = GOLD_TIME;
-  g.hens.push(h);
-  return h;
-}
-export function spawnMan(g, kind) {
-  const side = g.x > WORLD_W / 2 ? -1 : 1;                       // il arrive du côté opposé à Viki
-  const m = { id: ++g.id, kind: kind || TEAM[g.men.length % TEAM.length], x: side < 0 ? -70 : WORLD_W + 70, y: 120 + g.rand() * (WORLD_H - 240), face: -side, state: "walk", wait: 1.2, st: 0, a: 0, moving: true };
-  g.men.push(m);
-  g.events.push({ type: "man", kind: m.kind, x: m.x, y: m.y });
-  return m;
-}
-
-export function jump(g) {
-  if (!g.alive || g.air > 0 || g.jumpWait > 0) return false;
-  g.air = JUMP_TIME; g.events.push({ type: "jump", x: g.x, y: g.y });
-  return true;
-}
-export function point(g) {
-  if (!g.alive || g.charge < POINT_NEED) return false;
-  g.charge = 0; g.freeze = POINT_TIME; g.events.push({ type: "point", x: g.x, y: g.y });
-  return true;
-}
-export const airHeight = g => g.air > 0 ? Math.sin(Math.PI * (1 - g.air / JUMP_TIME)) : 0;
-
-function hurt(g, by, fromX, fromY) {
-  if (g.safe > 0 || !g.alive) return;
-  g.lives--; g.safe = SAFE_TIME; g.combo = 0; g.comboT = 0;
-  const d = Math.hypot(g.x - fromX, g.y - fromY) || 1;
-  g.vx = (g.x - fromX) / d * 420; g.vy = (g.y - fromY) / d * 420;
-  g.events.push({ type: "hurt", by, x: g.x, y: g.y });
-  if (g.lives <= 0) { g.alive = false; g.events.push({ type: "over", by, x: g.x, y: g.y }); }
-}
-
-// dir : direction voulue {x, y}, longueur entre 0 (arrêt) et 1 (pleine vitesse).
-export function step(g, dir, dt) {
+export function step(g, dt, keepDuck = false) {
   if (!g.alive) return [];
-  dt = Math.min(dt, 0.05);
-  g.t += dt;
-  for (const k of ["safe", "jumpWait", "freeze", "bite"]) g[k] = Math.max(0, g[k] - dt);
-  if (g.air > 0) { g.air = Math.max(0, g.air - dt); if (!g.air) g.jumpWait = JUMP_WAIT; }
-  if (g.comboT > 0) { g.comboT -= dt; if (g.comboT <= 0) g.combo = 0; }
-
-  const n = Math.hypot(dir.x, dir.y), k = n > 1 ? 1 / n : 1, grip = Math.min(1, dt * 11);
-  g.vx += (dir.x * k * VIKI_SPEED - g.vx) * grip; g.vy += (dir.y * k * VIKI_SPEED - g.vy) * grip;
-  g.x = clamp(g.x + g.vx * dt, 45, WORLD_W - 45); g.y = clamp(g.y + g.vy * dt, 40, WORLD_H - 25);
-  if (Math.abs(dir.x) > 0.12) g.face = Math.sign(dir.x);
-
-  stepHens(g, dt); stepMen(g, dt); stepSlippers(g, dt);
-  if (!g.air) for (const f of g.fences) {
-    if (f.kind === "shock" && shockState(f, g.t) !== "on") continue;
-    if (Math.abs(g.y - f.y) < 15 && g.x > f.x - 22 && g.x < f.x + f.w + 22) hurt(g, f.kind, clamp(g.x, f.x, f.x + f.w), f.y);
-  }
-  for (const b of g.bones) if (!b.taken && dist(b, g) < 45) {
-    b.taken = true;
-    if (g.lives < LIVES) g.lives++; else g.points += 10;
-    g.events.push({ type: "bone", x: b.x, y: b.y });
-  }
-  g.bones = g.bones.filter(b => !b.taken);
-  const ev = g.events; g.events = [];
-  return ev;
-}
-
-function stepHens(g, dt) {
-  const mouth = { x: g.x + g.face * 32, y: g.y };
-  for (const h of g.hens) {
-    h.left -= dt;
-    if (dist(h, mouth) < 40 || dist(h, g) < 34) { eat(g, h); continue; }
-    if (g.freeze > 0) { h.vx = h.vy = 0; continue; }
-    const sp = HENS[h.kind].speed, d = dist(h, g);
-    h.scared = d < 170;
-    let ax, ay;
-    if (h.scared) {                                              // elle fuit, et évite de se coincer dans un coin
-      ax = (h.x - g.x) / d; ay = (h.y - g.y) / d;
-      const m = 110;
-      if (h.x < m) ax += (m - h.x) / m * 1.5; if (h.x > WORLD_W - m) ax -= (h.x - WORLD_W + m) / m * 1.5;
-      if (h.y < m) ay += (m - h.y) / m * 1.5; if (h.y > WORLD_H - m) ay -= (h.y - WORLD_H + m) / m * 1.5;
-      const q = Math.hypot(ax, ay) || 1; ax *= sp / q; ay *= sp / q;
-    } else {                                                     // sinon elle picore et se promène
-      if ((h.turn -= dt) <= 0) { h.turn = 0.8 + g.rand() * 1.8; h.go = g.rand() < 0.55 ? 0.4 : 0; h.dir = g.rand() * 6.283; }
-      ax = Math.cos(h.dir) * sp * h.go; ay = Math.sin(h.dir) * sp * h.go;
-    }
-    const q = Math.min(1, dt * 7);
-    h.vx += (ax - h.vx) * q; h.vy += (ay - h.vy) * q;
-    h.x = clamp(h.x + h.vx * dt, 40, WORLD_W - 40); h.y = clamp(h.y + h.vy * dt, 35, WORLD_H - 25);
-    if (Math.abs(h.vx) > 8) h.face = Math.sign(h.vx);
-  }
-  g.hens = g.hens.filter(h => !h.eaten && h.left > 0);
-  if ((g.goldIn -= dt) <= 0) { g.goldIn = 20 + g.rand() * 14; const h = spawnHen(g, "g"); g.events.push({ type: "gold", x: h.x, y: h.y }); }
-  while (g.hens.filter(h => h.kind !== "g").length < HEN_COUNT) spawnHen(g);
-}
-function eat(g, h) {
-  h.eaten = true; g.eaten++; g.bite = 0.6; g.prey = h.kind;
-  g.combo = Math.min(MAX_COMBO, g.combo + 1); g.comboT = COMBO_TIME;
-  const pts = HENS[h.kind].points * g.combo; g.points += pts;
-  if (g.charge < POINT_NEED && ++g.charge === POINT_NEED) g.events.push({ type: "ready", x: g.x, y: g.y });
-  g.events.push({ type: "eat", kind: h.kind, pts, combo: g.combo, x: h.x, y: h.y });
-  if (g.eaten % BONE_EVERY === 0) g.bones.push({ id: ++g.id, x: 80 + g.rand() * (WORLD_W - 160), y: 80 + g.rand() * (WORLD_H - 160) });
-  const lv = 1 + Math.floor(g.eaten / HENS_PER_LEVEL);
-  if (lv > g.level) { g.level = lv; g.events.push({ type: "level", level: lv, x: g.x, y: g.y }); if (g.men.length < TEAM.length) spawnMan(g); }
-}
-
-// Marche vers (tx, ty) en contournant les clôtures.
-function walk(g, m, tx, ty, sp, dt) {
-  let dx = tx - m.x, dy = ty - m.y; const d = Math.hypot(dx, dy);
-  if (d < 4) { m.moving = false; return; }
-  m.moving = true; dx /= d; dy /= d;
-  for (const f of g.fences) {
-    if (m.x < f.x - 26 || m.x > f.x + f.w + 26 || Math.abs(m.y - f.y) > 26 || Math.sign(f.y - m.y) !== Math.sign(dy)) continue;
-    dx = Math.abs(tx - f.x) + Math.abs(m.x - f.x) < Math.abs(tx - f.x - f.w) + Math.abs(m.x - f.x - f.w) ? -1 : 1; dy = 0; break;
-  }
-  m.x += dx * sp * dt; m.y = clamp(m.y + dy * sp * dt, 60, WORLD_H - 25);
-}
-function stepMen(g, dt) {
-  const hard = Math.min(1, (g.level - 1) / 12);                  // de 0 à 1 : tout va un peu plus vite
-  for (const m of g.men) {
-    const d = dist(m, g), inside = m.x > 30 && m.x < WORLD_W - 30;
-    m.st += dt; m.wait -= dt;
-    const go = s => { m.state = s; m.st = 0; };
-    if (m.state === "walk" || m.state === "wind") m.face = g.x < m.x ? -1 : 1;
-    if (m.state === "walk") {
-      const sp = m.kind === "b" ? 100 + 50 * hard : 65 + 30 * hard;
-      const keep = m.kind === "s" ? 230 : m.kind === "t" ? 170 : 40;
-      if (!inside || d > keep + 20) walk(g, m, g.x, g.y, sp, dt);
-      else m.moving = false;
-      if (inside && m.wait <= 0) {
-        if (m.kind === "s" && d < 430) go("wind");
-        if (m.kind === "b" && d < BAT_REACH * 0.85) go("wind");
-        if (m.kind === "t" && d < TASER_REACH * 0.9) { go("aim"); m.a = Math.atan2(g.y - m.y, g.x - m.x); }
+  dt = Math.min(dt, 0.034); g.t += dt;
+  for (const k of ["safe", "bite"]) g[k] = Math.max(0, g[k] - dt);
+  if (g.comboT > 0 && (g.comboT -= dt) <= 0) g.combo = 0;
+  g.speed += (topSpeed(g.t) - g.speed) * Math.min(1, dt * 1.6);
+  const x0 = g.x; g.x += g.speed * dt;
+  if (g.y > 0 || g.vy > 0) { g.y += g.vy * dt; g.vy -= GRAV * dt; if (g.y <= 0) { g.y = g.vy = 0; g.jumps = 0; g.events.push({ type: "land" }); } }
+  else if (g.duck > 0) g.duck = keepDuck ? Math.max(g.duck - dt, 0.05) : Math.max(0, g.duck - dt);
+  const tall = g.duck > 0 ? LOW : TALL;
+  for (const e of g.els) {
+    if (e.type === "hen") {
+      if (Math.abs(e.x - g.x - 22) < 46 && e.h < g.y + 92 && e.h + 42 > g.y) eat(g, e);
+    } else if (e.type === "bone") {
+      if (Math.abs(e.x - g.x - 15) < 46 && e.h < g.y + 85 && e.h + 25 > g.y) { e.gone = 1; if (g.lives < LIVES) g.lives++; else g.points += 10; g.events.push({ type: "bone", x: e.x, h: e.h }); }
+    } else {
+      if (e.type === "slipper") { if (!e.thrown && g.x > e.meet - THROW_AT) { e.thrown = 1; g.events.push({ type: "throw" }); } e.x = slipX(e, g.x); }
+      if (e.type === "taser" && !e.zap && g.x > e.x - 110) { e.zap = 1; g.events.push({ type: "zap" }); }
+      if (e.type === "bat" && !e.swing && g.x > e.x - 60) { e.swing = 1; g.events.push({ type: "swing" }); }
+      if (e.type === "shock" && !shockOn(e, g.t)) continue;
+      const from = Math.min(x0, g.x) - HALF, to = g.x + HALF;
+      if (!g.safe && to > e.x && from < e.x + e.w && g.y < e.hi && g.y + tall > e.lo) {
+        g.lives--; g.safe = SAFE_TIME; g.combo = g.comboT = 0; g.speed *= 0.6; if (e.type === "slipper") e.gone = 1;
+        g.events.push({ type: "hurt", by: e.type }); if (g.lives <= 0) { g.alive = false; g.events.push({ type: "over", by: e.type }); }
       }
-    } else if (m.state === "wind" && m.kind === "s" && m.st > THROW_WINDUP) {
-      const v = 230 + 90 * hard, lead = d / v * 0.45, a = Math.atan2(g.y + g.vy * lead - m.y, g.x + g.vx * lead - m.x);
-      g.slippers.push({ id: ++g.id, x: m.x + Math.cos(a) * 30, y: m.y + Math.sin(a) * 30, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 2, max: 2 });
-      g.events.push({ type: "throw", x: m.x, y: m.y });
-      go("rest"); m.wait = 2.6 - 1.1 * hard + g.rand() * 0.6;
-    } else if (m.state === "wind" && m.kind === "b" && m.st > BAT_WINDUP) {
-      go("hit"); g.events.push({ type: "swing", x: m.x, y: m.y });
-    } else if (m.state === "hit") {                              // coup de batte : devant et autour du voisin
-      if (d < BAT_REACH && (g.x - m.x) * m.face > -25) hurt(g, "bat", m.x, m.y);
-      if (m.st > 0.22) { go("rest"); m.wait = 1.5 - 0.5 * hard; }
-    } else if (m.state === "aim" && m.st > TASER_AIM) {
-      go("zap"); g.events.push({ type: "zap", x: m.x, y: m.y });
-    } else if (m.state === "zap") {
-      if (segDist(g.x, g.y, m.x, m.y, m.x + Math.cos(m.a) * TASER_REACH, m.y + Math.sin(m.a) * TASER_REACH) < 26) hurt(g, "taser", m.x, m.y);
-      if (m.st > TASER_ON) { go("rest"); m.wait = 2.8 - hard; }
-    } else if (m.state === "rest" && m.st > (m.kind === "b" ? 0.8 : 0.5)) go("walk");
-    if (m.state !== "walk") m.moving = false;
-    for (const o of g.men) if (o.id < m.id) {                    // les voisins ne se superposent pas
-      const q = dist(m, o); if (q < 60 && q > 0) { m.x += (m.x - o.x) / q * 60 * dt; m.y = clamp(m.y + (m.y - o.y) / q * 60 * dt, 60, WORLD_H - 25); }
     }
   }
+  g.els = g.els.filter(e => !e.gone && Math.max(e.x + (e.w || 0), e.man || 0) > g.x - 260);
+  fill(g); const ev = g.events; g.events = []; return ev;
 }
-function stepSlippers(g, dt) {
-  for (const s of g.slippers) {
-    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-    if (!g.air && !g.safe && dist(s, g) < 30) { s.life = 0; hurt(g, "slipper", s.x - s.vx * 0.1, s.y - s.vy * 0.1); }
-  }
-  g.slippers = g.slippers.filter(s => s.life > 0);
+function eat(g, e) {
+  e.gone = 1; g.eaten++; g.bite = 0.45; g.prey = e.kind; g.combo = Math.min(MAX_COMBO, g.combo + 1); g.comboT = COMBO_TIME;
+  const pts = HENS[e.kind] * g.combo; g.points += pts; g.events.push({ type: "eat", kind: e.kind, pts, combo: g.combo, x: e.x, h: e.h });
 }

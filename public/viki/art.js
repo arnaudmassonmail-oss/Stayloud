@@ -12,7 +12,7 @@ const POSE={
  run:{nf:[[272,160,22],[318,196,12],[360,204,8],[376,207,10]],ff:[[268,160,18],[322,178,11],[372,172,8],[388,173,9]],nh:[[114,140,30],[80,184,16],[46,192,9],[16,216,7],[4,222,9]],fh:[[122,142,24],[98,192,14],[62,212,8],[38,238,7],[26,243,8]],tail:[[92,118,10],[62,96,7],[36,84,4]],ear:1,mouth:1},
  jump:{nf:[[272,160,22],[322,168,13],[312,212,8],[322,221,10]],ff:[[272,156,18],[338,150,11],[346,190,8],[357,197,9]],nh:[[114,140,30],[72,176,16],[36,176,9],[4,196,7],[-8,202,9]],fh:[[122,142,24],[88,190,14],[52,200,8],[24,224,7],[13,231,8]],tail:[[92,118,10],[60,104,7],[32,104,4]],ear:1,mouth:1},
  stand:{nf:[[268,162,22],[272,214,13],[270,272,9],[280,282,11]],ff:[[278,160,18],[292,214,11],[294,268,8],[304,277,10]],nh:[[114,142,31],[132,194,18],[96,232,10],[94,272,8],[104,282,11]],fh:[[108,142,26],[104,196,14],[66,232,9],[60,272,8],[70,282,10]],tail:[[92,118,10],[58,96,7],[34,70,4]],ear:0,mouth:1},
- point:{nf:[[268,162,22],[272,214,13],[270,272,9],[280,282,11]],ff:[[282,160,18],[318,204,11],[290,236,8],[282,246,9]],nh:[[114,142,31],[132,194,18],[96,232,10],[94,272,8],[104,282,11]],fh:[[108,142,26],[104,196,14],[66,232,9],[60,272,8],[70,282,10]],tail:[[92,118,10],[56,106,7],[18,98,4]],ear:0,mouth:0},
+ duck:{nf:[[272,160,22],[306,200,13],[348,208,8],[366,210,10]],ff:[[268,160,18],[318,196,11],[366,200,8],[384,202,9]],nh:[[114,142,31],[164,188,17],[112,206,10],[150,212,8],[166,212,10]],fh:[[112,142,25],[140,192,15],[90,208,9],[124,214,8],[138,214,9]],tail:[[92,118,10],[60,124,7],[26,136,4]],ear:1,mouth:0},
  hurt:{nf:[[272,160,22],[312,204,13],[350,238,9],[366,236,10]],ff:[[272,156,18],[292,214,11],[318,258,8],[333,258,9]],nh:[[114,140,30],[150,192,17],[118,232,10],[150,264,8],[164,264,10]],fh:[[116,142,24],[106,200,14],[74,232,9],[92,268,8],[104,270,9]],tail:[[92,118,10],[70,142,7],[66,170,4]],ear:2,mouth:2}
 };
 let uid=0;
@@ -97,18 +97,10 @@ function poster(){let picket='';for(let x=-10;x<1610;x+=46)picket+=`<path d="M${
  ${word(800,330,300,'Viki',-3)}`,'poster','Viki, braque allemand marron, bondit au milieu des poules sous une pluie de pantoufles')}
 
 const bone=()=>ink('<path d="M-26 -8C-40 -26 -58 -8 -44 0C-58 10 -40 26 -26 8L26 8C40 26 58 8 44 0C58 -8 40 -26 26 -8Z" fill="#fff6e0"/>')+'<path d="M-24 4L26 4C36 16 46 10 44 2" stroke="#d8c49c" stroke-width="5" fill="none" stroke-linecap="round"/>';
-// Le jardin, dessiné en une fois : (0,0) est le coin en haut à gauche de la zone de jeu, le décor déborde autour.
-export const YARD={x:-140,y:-230,w:1280,h:1700};
-function yard(W,H,rand){let s=`<rect x="-140" y="-230" width="1280" height="1700" fill="#86c04a"/><rect x="-140" y="-230" width="1280" height="190" fill="#7fd0ee"/>${cloud(40,-150,.7)}${cloud(640,-170,.8)}<path d="M-140 -70C150 -130 400 -60 640 -100C860 -130 1000 -90 1140 -80V0H-140Z" fill="#a9cf6a"/>`;
- for(let y=0;y<H;y+=130)s+=`<rect x="-140" y="${y}" width="1280" height="65" fill="#7db843" opacity=".5"/>`;
- s+=`<path d="M170 -20C200 160 480 260 440 520C400 760 700 800 640 1040C610 1180 420 1240 440 1340H560C560 1260 740 1200 760 1040C790 780 520 700 560 500C590 240 300 140 280 -20Z" fill="#dcae6a"/><path d="M200 -20C240 160 500 260 466 520C440 740 730 800 668 1040" fill="none" stroke="#e8c48a" stroke-width="16" stroke-linecap="round" opacity=".7"/>`;
- for(let i=0;i<70;i++)s+=tuft(N(rand()*W),N(20+rand()*(H-30)),N(.4+rand()*.3),'#5d9c34');
- for(let i=0;i<46;i++){const x=N(rand()*W),y=N(20+rand()*(H-30)),c=['#fff','#ffd23f','#ff9ec4'][i%3];s+=`<g transform="translate(${x} ${y})"><g fill="${c}"><circle cx="-4" r="3.500"/><circle cx="4" r="3.500"/><circle cy="-4" r="3.500"/><circle cy="4" r="3.500"/></g><circle r="2.500" fill="#e39a23"/></g>`}
- s+=tree(60,-14,.8)+house(130,-14,.95)+tree(420,-14,.7)+barn(560,-14,.72)+tree(790,-14,.8)+house(850,-14,.8,'#f3cdb4')+tree(1090,-14,.9);
- for(let x=-140;x<1140;x+=26)s+=`<path d="M${x} 14V-26L${x+9} -36L${x+18} -26V14Z" fill="#fff3dc"/><path d="M${x+12} 14V-32L${x+18} -26V14Z" fill="#dcc09a"/>`;
- s+='<rect x="-140" y="-14" width="1280" height="8" fill="#e8cfa6"/>';
- const bush=(x,y,r)=>`<circle cx="${x}" cy="${y+8}" r="${r}" fill="#215a2f"/><circle cx="${x}" cy="${y}" r="${r}" fill="#2f7a3e"/><circle cx="${N(x-r*.3)}" cy="${N(y-r*.3)}" r="${N(r*.45)}" fill="#479a52"/>`;
- for(let y=20;y<H+40;y+=52)for(const x of[-126,-74,-22,W+22,W+74,W+126])s+=bush(x,y+(x%3)*6,40);
- for(let y=H+30;y<H+190;y+=52)for(let x=-130;x<1160;x+=56)s+=bush(x,y,42);
- return s}
-export {viki,hen,human,slipper,feather,bone,barbed,efence,yard,poster,star,at};
+// Décor de la course : trois bandes qui se répètent tous les 1200 et défilent à des vitesses différentes.
+const strip={
+ far:()=>'<path d="M0 150C150 60 300 70 440 130C600 40 820 50 940 120C1040 90 1120 110 1200 150V400H0Z" fill="#e6b04f"/>',
+ mid:()=>'<path d="M0 190C200 120 420 150 600 180C800 120 1020 130 1200 190V400H0Z" fill="#a9b844"/>'+tree(90,215,.9)+barn(180,215,.85)+tree(470,212,.75)+house(590,215,.95)+tree(840,212,1)+house(930,215,.85,'#f3cdb4')+tree(1128,212,.62),
+ near:()=>{let s='';for(let x=0;x<1200;x+=40)s+=`<path d="M${x+3} 90V20L${x+17} 4L${x+31} 20V90Z" fill="#fff3dc"/><path d="M${x+21} 90V9L${x+31} 20V90Z" fill="#dcc09a"/>`;s+='<rect y="34" width="1200" height="11" fill="#e8cfa6"/><rect y="66" width="1200" height="11" fill="#e8cfa6"/><rect y="86" width="1200" height="90" fill="#7cb342"/><rect y="86" width="1200" height="6" fill="#8ec63f"/>';for(let i=0;i<17;i++)s+=tuft(30+i*70,112+(i*37)%30,.6,'#4f9a37');return s},
+ path:()=>{let s='<rect width="1200" height="700" fill="#c08a44"/><rect width="1200" height="62" fill="#d9a65c"/><rect width="1200" height="8" fill="#e8c48a"/>';for(let i=0;i<34;i++){const x=(i*173)%1160+20,y=28+(i*97)%560;s+=`<ellipse cx="${x}" cy="${y}" rx="${10+i%4*6}" ry="${4+i%3*2}" fill="${y<62?'#c08a44':'#a87434'}"/>`}return s}};
+export {strip,cloud,viki,hen,human,slipper,feather,bone,barbed,efence,poster,star,at};
