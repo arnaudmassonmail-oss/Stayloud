@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, toggleMode, spreadWeapon, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -166,6 +166,36 @@ test("pulsar: the bubble shrinks, warns, then disappears", () => {
   assert.equal(g.bubble, 0); assert.equal(bubbleRadius(g), 0);
   g.inv = 0; g.shots.push({ x: g.x, y: g.y, vx: 0, vy: 0, r: 1.7 }); step(g, DT);
   assert.equal(g.energy, 100 - 10, "after the bubble, shots hurt again");
+});
+
+test("pulsar: a missed enemy explodes at the bottom and its debris drain the energy", () => {
+  const g = createGame(41); g.spawnAcc = -1e9; g.fireAcc = -1e9;      // ni ennemis nouveaux, ni tirs
+  g.enemies.push({ id: 1, type: "drone", x: 20, y: g.h - 5, x0: 20, r: 4.2, hp: 1, max: 1, age: 0, vy: 60, cool: 99, flash: 0 });
+  let ev = [];
+  for (let i = 0; i < 10; i++) ev.push(...step(g, DT));
+  const esc = ev.find(e => e.type === "escape");
+  assert.ok(esc, "it explodes"); assert.equal(g.escaped, 1); assert.equal(g.enemies.length, 0);
+  const debris = g.shots.filter(s => s.debris);
+  assert.equal(debris.length, debrisCount("drone", 1));
+  assert.ok(debris.every(d => d.vy < 0), "debris fly up");
+  assert.ok(debris.some(d => d.vx < -10) && debris.some(d => d.vx > 10), "and to both sides");
+  // un débris qui touche le vaisseau fait perdre de l'énergie
+  g.shots = [{ debris: true, x: g.x, y: g.y, vx: 0, vy: 0, r: 1.5, dmg: DAMAGE.debris, life: 1 }];
+  ev = step(g, DT);
+  assert.ok(ev.some(e => e.type === "hurt")); assert.equal(g.energy, MAX_ENERGY - DAMAGE.debris);
+  // les débris finissent par s'éteindre
+  escape(g, { type: "drone", x: 50, y: g.h, r: 4 });
+  for (let i = 0; i < 60 * 3; i++) step(g, DT);
+  assert.equal(g.shots.filter(s => s.debris).length, 0);
+});
+
+test("pulsar: a fortress lets out more debris, and the bubble stops them", () => {
+  assert.ok(debrisCount("tank", 1) > debrisCount("drone", 1) * 2);
+  assert.ok(debrisCount("drone", 9) > debrisCount("drone", 1));
+  const g = createGame(42); g.spawnAcc = -1e9; g.fireAcc = -1e9; g.bubble = 6; g.ty = g.y = g.h - 6;
+  escape(g, { type: "tank", x: g.x, y: g.h, r: 8.5 });
+  for (let i = 0; i < 60; i++) step(g, DT);
+  assert.equal(g.energy, MAX_ENERGY, "the bubble protects from debris");
 });
 
 test("pulsar: the ship follows the finger, stays on screen and fires by itself", () => {

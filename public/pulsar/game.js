@@ -10,6 +10,8 @@
 //  - « éventail » : vers les côtés, de plus en plus rapide à chaque niveau (idéal contre les vagues).
 // De temps en temps, un objet bouclier arrive au milieu des tirs ennemis : l'attraper entoure le
 // vaisseau d'une bulle qui arrête tout pendant quelques secondes, en rétrécissant jusqu'à disparaître.
+// Un ennemi qu'on laisse passer explose en touchant le bas de l'écran : ses débris partent vers le haut
+// et les côtés, et chaque débris qui touche le vaisseau fait perdre de l'énergie.
 
 export const WORLD_W = 100;
 export const SHIP_R = 3.2, SHIP_SPEED = 135;
@@ -24,7 +26,10 @@ export const PICKUP_GAP = 12;             // au moins 12 s entre deux objets
 export const PICKUP_CHANCE = { enemy: 0.05, boss: 0.3 };
 export const PICKUP_R = 2.6;
 export const bubbleRadius = g => g.bubble > 0 ? BUBBLE_R_MIN + (BUBBLE_R_MAX - BUBBLE_R_MIN) * g.bubble / BUBBLE_TIME : 0;
-export const DAMAGE = { shot: 10, ram: 20, ramTank: 35, ramBoss: 35 };
+export const DAMAGE = { shot: 10, debris: 8, ram: 20, ramTank: 35, ramBoss: 35 };
+// Débris d'un ennemi qui touche le bas : nombre de morceaux (une forteresse en lâche bien plus) et vitesse.
+export const debrisCount = (type, level) => (type === "tank" ? 14 : 6) + Math.min(4, Math.floor((level - 1) / 2));
+export const DEBRIS_SPEED = [28, 48];
 export const INVINCIBLE = 0.45;           // après un coup, pour ne pas tout perdre d'un seul paquet de tirs
 
 export function rng(seed) {
@@ -99,7 +104,7 @@ export function createGame(seed = Date.now(), h = 160) {
   return {
     seed, rand: rng(seed), h, t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
     energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
-    phase: "wave", phaseT: 0, boss: null, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
+    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
 }
@@ -238,6 +243,18 @@ function hurt(g, amount, x, y) {
   return true;
 }
 
+// Un ennemi arrive en bas : il explose et ses débris se répandent en demi-cercle vers le haut.
+export function escape(g, e) {
+  e.dead = true; e.escaped = true; g.escaped++;
+  const n = debrisCount(e.type, g.level), y = Math.min(e.y, g.h - 1);
+  for (let i = 0; i < n; i++) {
+    const ang = Math.PI + (i + 0.5) / n * Math.PI + (g.rand() - 0.5) * 0.25;    // de la gauche à la droite, par le haut
+    const v = DEBRIS_SPEED[0] + g.rand() * (DEBRIS_SPEED[1] - DEBRIS_SPEED[0]);
+    g.shots.push({ debris: true, x: e.x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, r: 1.5, dmg: DAMAGE.debris, life: 2.6, spin: g.rand() * 6 });
+  }
+  g.events.push({ type: "escape", x: e.x, y, kind: e.type, r: e.r });
+}
+
 const near = (a, b, r) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < r * r;
 
 export function step(g, dt) {
@@ -274,7 +291,10 @@ export function step(g, dt) {
   if (g.boss) updateBoss(g, dt);
 
   for (const b of g.bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
-  for (const s of g.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
+  for (const s of g.shots) {
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    if (s.debris) { s.vy += 14 * dt; s.life -= dt; if (s.life <= 0) s.dead = true; }   // les débris ralentissent puis s'éteignent
+  }
   for (const p of g.pickups) { p.x += p.vx * dt; p.y += p.vy * dt; }
 
   const boost = fireBoost(g.level);
@@ -333,9 +353,11 @@ export function step(g, dt) {
   if (g.alive && g.bubble <= 0 && g.boss && near(g.boss, g, g.boss.r + SHIP_R * 0.8)) hurt(g, DAMAGE.ramBoss, g.x, g.y);
   // Tirs ennemis : seule la petite zone d'impact compte, pour pouvoir se faufiler.
   if (g.alive) for (const s of g.shots) if (!s.dead && near(s, g, s.r + HIT_R)) {
-    s.dead = true; hurt(g, DAMAGE.shot, s.x, s.y); if (!g.alive) break;
+    s.dead = true; hurt(g, s.dmg || DAMAGE.shot, s.x, s.y); if (!g.alive) break;
   }
 
+  // Ennemis manqués qui touchent le bas de l'écran.
+  for (const e of g.enemies) if (!e.dead && e.y >= g.h - 2) escape(g, e);
   const inside = o => o.y > -30 && o.y < g.h + 15 && o.x > -15 && o.x < WORLD_W + 15;
   g.bullets = g.bullets.filter(b => !b.dead && inside(b));
   g.shots = g.shots.filter(s => !s.dead && inside(s));

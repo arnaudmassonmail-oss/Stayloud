@@ -82,6 +82,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
     <li>🎯 <b>Concentré</b> : plus puissant à chaque niveau</li>
     <li>✨ <b>Éventail</b> : plus rapide, vers les côtés</li>
     <li>🔵 <b>L'orbe bleue</b> : une bulle protectrice</li>
+    <li>💣 <b>Un ennemi manqué</b> explose en bas : gare aux débris</li>
     <li>👹 <b>Un gros monstre</b> à chaque fin de niveau</li>
   </ul>
   <div class="rec" id="menuBest"></div>
@@ -162,14 +163,14 @@ function noise(dur = 0.3, vol = 0.2, freq = 1200) {
 }
 
 // ---------- État ----------
-let game = null, mode = "menu", last = 0, shake = 0, redFlash = 0, parts = [], pops = [], pewAcc = 0, bannerTimer = 0;
+let game = null, mode = "menu", last = 0, shake = 0, redFlash = 0, parts = [], pops = [], blasts = [], pewAcc = 0, bannerTimer = 0;
 let demo = { x: 50, t: 0 };
 
 function start() {
   audio();
   worldH = worldHFor();
   game = createGame((Math.random() * 2 ** 31) | 0, worldH);
-  layout(); parts = []; pops = []; shake = 0; redFlash = 0;
+  layout(); parts = []; pops = []; blasts = []; shake = 0; redFlash = 0;
   mode = "play";
   $("menu").hidden = $("end").hidden = $("pause").hidden = true; $("hud").hidden = $("energy").hidden = $("modeBtn").hidden = false;
   showMode();
@@ -211,7 +212,7 @@ function gameOver() {
     $("endScore").textContent = s.toLocaleString("fr-FR");
     $("endRec").textContent = rec && s > 0 ? "★ Nouveau record ★" : "";
     const m = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
-    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres" : "monstre"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.bubbles}</b>${game.bubbles > 1 ? "bulles" : "bulle"}</div><div><b>${m}:${sec}</b>temps</div>`;
+    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres" : "monstre"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.escaped}</b>${game.escaped > 1 ? "ratés" : "raté"}</div><div><b>${m}:${sec}</b>temps</div>`;
     $("endInfo").textContent = rec ? (best ? "Ancien record : " + best.toLocaleString("fr-FR") : "") : "Record : " + best.toLocaleString("fr-FR");
     $("shareBtn").hidden = !navigator.share;
   }, 1100);
@@ -282,6 +283,14 @@ function handle(events) {
     else if (e.type === "bubble-end") {
       burst(X(game.x), Y(game.y), ["#6ab8ff", "#ffffff"], 18, 160, 0.4, 2.5); beep(600, 0.2, "sine", 0.06, -400);
     } else if (e.type === "pickup-drop") beep(1100, 0.1, "sine", 0.04, 400);
+    else if (e.type === "escape") {                                // ennemi manqué : explosion au ras du bas
+      const big = e.kind === "tank", x = X(e.x), y = Y(e.y);
+      burst(x, y, ["#ff9a3c", "#ffd23f", "#ffffff", COLORS[e.kind]], big ? 50 : 24, big ? 280 : 200, big ? 0.9 : 0.6, 3);
+      blasts.push({ x, y, t: 0, r: (big ? 90 : 55) });
+      noise(big ? 0.7 : 0.35, big ? 0.4 : 0.25, 400); shake = Math.max(shake, big ? 0.6 : 0.35);
+      pops.push({ x, y: y - 26, t: 0, txt: "RATÉ !", c: "#ff9a3c" });
+      if (navigator.vibrate) navigator.vibrate(30);
+    }
     else if (e.type === "parry") {
       parts.push({ x: X(e.x), y: Y(e.y), vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60, life: 0.25, max: 0.25, color: "#b9ffd0", r: 3.5 });
       parrySound = true;
@@ -442,6 +451,15 @@ function drawGame(t) {
   }
   ctx.shadowColor = "#ff3b3b";
   for (const s of game.shots) {                                    // tirs ennemis : boules rouges
+    if (s.debris) {                                                // débris : éclats orange qui tournent
+      const a = (s.spin || 0) + t * 9, r = s.r * S * 1.5, x = X(s.x), y = Y(s.y);
+      ctx.shadowColor = "#ff9a3c"; ctx.fillStyle = s.life < 0.5 ? "rgba(255,154,60,.55)" : "#ff9a3c";
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      ctx.lineTo(x + Math.cos(a + 2.3) * r * 0.7, y + Math.sin(a + 2.3) * r * 0.7);
+      ctx.lineTo(x + Math.cos(a + 4.1) * r * 0.9, y + Math.sin(a + 4.1) * r * 0.9); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#ffe0b0"; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 7); ctx.fill();
+      ctx.shadowColor = "#ff3b3b"; continue;
+    }
     ctx.fillStyle = "#ff3b3b"; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S * 1.2, 0, 7); ctx.fill();
     ctx.fillStyle = "#ffd0d0"; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S * 0.5, 0, 7); ctx.fill();
   }
@@ -480,6 +498,12 @@ function drawEffects(dt) {
     ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  blasts = blasts.filter(b => (b.t += dt) < 0.45);               // onde de choc orange au ras du bas
+  for (const b of blasts) {
+    const k = b.t / 0.45;
+    ctx.strokeStyle = `rgba(255,154,60,${1 - k})`; ctx.lineWidth = 4 * (1 - k) + 1;
+    ctx.beginPath(); ctx.arc(b.x, b.y, 8 + k * b.r, Math.PI, 2 * Math.PI); ctx.stroke();
+  }
   pops = pops.filter(p => (p.t += dt) < (p.txt ? 0.7 : 0.25));
   ctx.textAlign = "center"; ctx.font = "900 18px system-ui,sans-serif";
   for (const p of pops) {
