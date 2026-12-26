@@ -41,8 +41,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .banner span{display:block;margin-top:6px;font-weight:800;font-size:19px;color:var(--cyan)}
 .over{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(20px + var(--st)) 24px calc(24px + var(--sb));
   background:radial-gradient(ellipse at center,rgba(7,6,26,.5),rgba(7,6,26,.88))}
-h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing:.08em;color:#fff;text-shadow:0 0 18px rgba(76,242,255,.8),0 0 40px rgba(255,79,163,.5)}
-.sub{color:var(--muted);margin:0 0 24px;max-width:330px}
+h1{font:900 52px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing:.08em;color:#fff;text-shadow:0 0 18px rgba(76,242,255,.8),0 0 40px rgba(255,79,163,.5)}
+.sub{color:var(--muted);margin:0 0 16px;max-width:330px}
 .big{font:900 76px/1 ui-rounded,system-ui,sans-serif;margin:4px 0;text-shadow:0 0 20px rgba(76,242,255,.5)}
 .rec{color:var(--gold);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:14px;min-height:20px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:220px;padding:15px 22px;border-radius:999px;background:linear-gradient(90deg,var(--cyan),#8f7bff);color:#08062a;font-weight:900;font-size:18px;margin-top:14px;box-shadow:0 0 22px rgba(76,242,255,.35)}
@@ -58,6 +58,11 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 .modebtn:active{transform:translateY(-50%) scale(.94)}
 .hint{position:fixed;left:0;right:0;bottom:calc(30px + var(--sb));text-align:center;font-weight:700;font-size:15px;color:var(--muted);pointer-events:none;transition:opacity .6s}
 .small{color:var(--muted);font-size:13px;margin-top:22px}
+.themes{display:flex;gap:10px;margin:2px 0 12px}
+.theme{display:flex;align-items:center;justify-content:center;gap:6px;width:140px;padding:8px 10px;border-radius:18px;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.18);font-weight:800;font-size:15px}
+.theme span{font-size:24px;line-height:1}
+.theme.on{border-color:var(--cyan);background:rgba(76,242,255,.16);box-shadow:0 0 18px rgba(76,242,255,.4)}
+body.sky .over{background:radial-gradient(ellipse at center,rgba(10,40,70,.35),rgba(10,40,70,.8))}
 </style>
 </head>
 <body>
@@ -75,7 +80,11 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 
 <div class="over" id="menu">
   <h1>PULSAR</h1>
-  <p class="sub">Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.</p>
+  <div class="themes" role="radiogroup" aria-label="Décor">
+    <button class="theme" id="themeSpace" role="radio"><span>🚀</span>Espace</button>
+    <button class="theme" id="themeSky" role="radio"><span>✈️</span>Ciel</button>
+  </div>
+  <p class="sub" id="menuSub">Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.</p>
   <ul class="how">
     <li>👆 <b>Glissez</b> pour piloter et esquiver leurs tirs</li>
     <li>🔋 <b>L'énergie</b> ne revient jamais !</li>
@@ -83,7 +92,7 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
     <li>✨ <b>Éventail</b> : plus rapide, vers les côtés</li>
     <li>🔵 <b>L'orbe bleue</b> : une bulle protectrice</li>
     <li>💣 <b>Un ennemi manqué</b> explose en bas : gare aux débris</li>
-    <li>👹 <b>Un gros monstre</b> à chaque fin de niveau</li>
+    <li id="menuBoss">👹 <b>Un gros monstre</b> à chaque fin de niveau</li>
   </ul>
   <div class="rec" id="menuBest"></div>
   <button class="btn" id="playBtn">▶ Décoller</button>
@@ -109,7 +118,8 @@ h1{font:900 58px/1 ui-rounded,system-ui,sans-serif;margin:0 0 8px;letter-spacing
 </div>
 
 <script type="module">
-import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { SKY_COLORS, skyResize, drawSkyBackground, drawClouds, drawJet, drawSkyEnemy, drawSkyBoss } from "./sky.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -119,6 +129,7 @@ const store = {
   get best() { return +ls("best", 0); }, set best(v) { lw("best", v); },
   get games() { return +ls("games", 0); }, set games(v) { lw("games", v); },
   get sound() { return ls("sound", "1") !== "0"; }, set sound(v) { lw("sound", v ? 1 : 0); },
+  get theme() { return ls("theme", "space") === "sky" ? "sky" : "space"; }, set theme(v) { lw("theme", v); },
 };
 
 // ---------- Écran : le monde fait 100 de large, sa hauteur suit la forme de l'écran ----------
@@ -128,7 +139,7 @@ function layout() { const h = game ? game.h : worldH; S = Math.min(W / WORLD_W, 
 function resize() {
   DPR = Math.min(2.5, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  worldH = worldHFor(); layout(); makeStars();
+  worldH = worldHFor(); layout(); makeStars(); skyResize(W, H);
 }
 const X = x => OX + x * S, Y = y => OY + y * S;
 let stars = [], nebulas = [];
@@ -169,7 +180,7 @@ let demo = { x: 50, t: 0 };
 function start() {
   audio();
   worldH = worldHFor();
-  game = createGame((Math.random() * 2 ** 31) | 0, worldH);
+  game = createGame((Math.random() * 2 ** 31) | 0, worldH, store.theme);
   layout(); parts = []; pops = []; blasts = []; shake = 0; redFlash = 0;
   mode = "play";
   $("menu").hidden = $("end").hidden = $("pause").hidden = true; $("hud").hidden = $("energy").hidden = $("modeBtn").hidden = false;
@@ -199,7 +210,7 @@ function updateHud() {
 function updateBossBar() {
   const b = game && game.boss;
   $("bossBox").hidden = !b;
-  if (b) { $("bossName").textContent = "👹 " + b.name.toUpperCase(); $("bossFill").style.width = Math.max(0, b.hp / b.max * 100) + "%"; }
+  if (b) { $("bossName").textContent = (game.theme === "sky" ? (b.variant === 0 ? "⚓ " : "🏭 ") : "👹 ") + b.name.toUpperCase(); $("bossFill").style.width = Math.max(0, b.hp / b.max * 100) + "%"; }
 }
 function showBanner(t, s, alert = false, time = 1.8) { $("bannerT").textContent = t; $("bannerS").textContent = s || ""; $("banner").classList.toggle("alert", alert); $("banner").classList.add("on"); bannerTimer = time; }
 function gameOver() {
@@ -212,7 +223,7 @@ function gameOver() {
     $("endScore").textContent = s.toLocaleString("fr-FR");
     $("endRec").textContent = rec && s > 0 ? "★ Nouveau record ★" : "";
     const m = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
-    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.bossesBeaten > 1 ? "monstres" : "monstre"}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.escaped}</b>${game.escaped > 1 ? "ratés" : "raté"}</div><div><b>${m}:${sec}</b>temps</div>`;
+    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.theme === "sky" ? (game.bossesBeaten > 1 ? "cibles" : "cible") : (game.bossesBeaten > 1 ? "monstres" : "monstre")}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.escaped}</b>${game.escaped > 1 ? "ratés" : "raté"}</div><div><b>${m}:${sec}</b>temps</div>`;
     $("endInfo").textContent = rec ? (best ? "Ancien record : " + best.toLocaleString("fr-FR") : "") : "Record : " + best.toLocaleString("fr-FR");
     $("shareBtn").hidden = !navigator.share;
   }, 1100);
@@ -224,6 +235,12 @@ function showMenu() {
   $("menu").hidden = false;
   $("menuBest").textContent = store.best ? "Record : " + store.best.toLocaleString("fr-FR") : "";
   $("soundBtn").textContent = store.sound ? "🔊 Son activé" : "🔇 Son coupé";
+  const sky = store.theme === "sky";
+  document.body.classList.toggle("sky", sky);
+  $("themeSpace").classList.toggle("on", !sky); $("themeSky").classList.toggle("on", sky);
+  $("themeSpace").setAttribute("aria-checked", !sky); $("themeSky").setAttribute("aria-checked", sky);
+  $("menuSub").textContent = sky ? "Votre avion de chasse tire tout seul. Eux aussi. À vous d'esquiver." : "Votre vaisseau tire tout seul. Eux aussi. À vous d'esquiver.";
+  $("menuBoss").innerHTML = sky ? "⚓ <b>Un porte-avions</b> ou 🏭 <b>une base</b> à détruire" : "👹 <b>Un gros monstre</b> à chaque fin de niveau";
 }
 
 // ---------- Commandes : glisser n'importe où (déplacement relatif), ou flèches ----------
@@ -252,12 +269,15 @@ addEventListener("keyup", e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = 0; }
 $("modeBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); switchMode(); });
 $("playBtn").onclick = start; $("againBtn").onclick = start; $("homeBtn").onclick = home;
 $("pauseBtn").onclick = pause; $("resumeBtn").onclick = resume; $("quitBtn").onclick = home;
+const pickTheme = th => { if (store.theme !== th) { store.theme = th; beep(th === "sky" ? 520 : 780, 0.08, "triangle", 0.07, 200); } showMenu(); };
+$("themeSpace").onclick = () => pickTheme("space"); $("themeSky").onclick = () => pickTheme("sky");
 $("soundBtn").onclick = () => { store.sound = !store.sound; showMenu(); if (store.sound) beep(660, 0.08); };
 $("shareBtn").onclick = () => navigator.share({ title: "Pulsar", text: `J'ai fait ${game.score} à Pulsar (niveau ${game.level}) ! Tu fais mieux ?`, url: location.href.split("#")[0] }).catch(() => { });
 document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
 
 // ---------- Effets ----------
-const COLORS = { drone: "#ff4fa3", zigzag: "#5dff8f", shooter: "#ff9a3c", tank: "#a77bff", swarm: "#ffd23f" };
+const SPACE_COLORS = { drone: "#ff4fa3", zigzag: "#5dff8f", shooter: "#ff9a3c", tank: "#a77bff", swarm: "#ffd23f" };
+let COLORS = SPACE_COLORS;
 function burst(x, y, colors, n, speed, life, size = 2.5) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, s = speed * (0.25 + Math.random());
@@ -265,6 +285,7 @@ function burst(x, y, colors, n, speed, life, size = 2.5) {
   }
 }
 function handle(events) {
+  COLORS = game.theme === "sky" ? SKY_COLORS : SPACE_COLORS;
   let shotSound = false, parrySound = false;
   for (const e of events) {
     if (e.type === "kill") {
@@ -307,7 +328,7 @@ function handle(events) {
       burst(X(e.x), Y(e.y), ["#4cf2ff", "#ffffff", "#ff4fa3", "#ffd23f"], 70, 320, 1.2, 3.5);
       gameOver();
     } else if (e.type === "boss") {
-      showBanner("⚠ " + e.name.toUpperCase() + " ⚠", "Battez-le pour passer au niveau suivant", true, 2.6);
+      showBanner("⚠ " + e.name.toUpperCase() + " ⚠", game.theme === "sky" ? "Détruisez la cible pour passer au niveau suivant" : "Battez-le pour passer au niveau suivant", true, 2.6);
       for (let i = 0; i < 4; i++) beep(i % 2 ? 330 : 440, 0.22, "sawtooth", 0.06, 0, i * 0.25);
       shake = Math.max(shake, 0.4); updateBossBar();
     } else if (e.type === "boss-down") {
@@ -328,7 +349,13 @@ function handle(events) {
 }
 
 // ---------- Dessin ----------
+const sky = () => (game ? game.theme : store.theme) === "sky";
 function drawBackground(dt, speed) {
+  if (sky()) {
+    drawSkyBackground(ctx, W, H, dt, speed, terrain(game ? game.level : 1));
+    drawClouds(ctx, W, H, dt, speed, game ? 1 : 0.4);
+    return;
+  }
   ctx.fillStyle = "#07061a"; ctx.fillRect(0, 0, W, H);
   for (const n of nebulas) { const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r); g.addColorStop(0, n.c); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
   for (const s of stars) {
@@ -338,6 +365,7 @@ function drawBackground(dt, speed) {
   ctx.globalAlpha = 1;
 }
 function drawShip(x, y, t, blink) {
+  if (sky()) return drawJet(ctx, x, y, S, t, blink);
   if (blink && Math.floor(t * 14) % 2) return;
   const s = S;
   ctx.save(); ctx.translate(x, y);
@@ -356,6 +384,7 @@ function drawShip(x, y, t, blink) {
   ctx.restore();
 }
 function drawEnemy(e, t) {
+  if (sky()) return drawSkyEnemy(ctx, e, X(e.x), Y(e.y), e.r * S, t);
   const x = X(e.x), y = Y(e.y), r = e.r * S, c = e.flash > 0 ? "#ffffff" : COLORS[e.type];
   ctx.save(); ctx.translate(x, y); ctx.fillStyle = c; ctx.shadowColor = COLORS[e.type]; ctx.shadowBlur = 12;
   if (e.type === "drone") {                                        // soucoupe à un œil
@@ -386,6 +415,7 @@ function drawEnemy(e, t) {
 }
 // Les 4 gros monstres de fin de niveau (ils reviennent en boucle, de plus en plus coriaces).
 function drawBoss(b, t) {
+  if (sky()) return drawSkyBoss(ctx, b, X(b.x), Y(b.y), b.r * S, t, { x: X(game.x), y: Y(game.y) });
   const x = X(b.x), y = Y(b.y), r = b.r * S, hit = b.flash > 0, angry = b.hp < b.max / 2;
   ctx.save(); ctx.translate(x, y);
   const pulse = 1 + 0.04 * Math.sin(t * (angry ? 12 : 5));
