@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES, AIR_TYPES, GROUND_UNITS, GROUND_STATS, spawnGround, groundGap, groundSpeed } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -34,7 +34,7 @@ test("pulsar: enemies get more numerous, tougher and more varied", () => {
   assert.ok(toughness(5) > toughness(1));
   const kinds = level => { const g = createGame(9); g.level = level; for (let i = 0; i < 300; i++) spawn(g); return new Set(g.enemies.map(e => e.type)); };
   assert.deepEqual([...kinds(1)], ["drone"]);
-  assert.equal(kinds(6).size, Object.keys(TYPES).length);
+  assert.equal(kinds(6).size, AIR_TYPES.length);
 });
 
 test("pulsar: after the 20-second wave comes a big monster, and time alone never changes the level", () => {
@@ -198,12 +198,12 @@ test("pulsar: a fortress lets out more debris, and the bubble stops them", () =>
   assert.equal(g.energy, MAX_ENERGY, "the bubble protects from debris");
 });
 
-test("pulsar: two settings, space or sky, with the very same rules", () => {
+test("pulsar: two settings, space or sky, with the same rules apart from the ground units", () => {
   assert.equal(createGame(1).theme, "space");
   assert.equal(createGame(1, 160, "sky").theme, "sky");
   assert.equal(createGame(1, 160, "jungle").theme, "space", "unknown setting falls back to space");
-  // mêmes ennemis, mêmes tirs, même partie : seul le décor change
-  const run = theme => { const g = createGame(77, 170, theme); for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
+  // mêmes ennemis volants, mêmes tirs, même partie : seuls le décor et les unités au sol du ciel changent
+  const run = theme => { const g = createGame(77, 170, theme); g.groundCool = 1e9; for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
   assert.equal(run("sky"), run("space"));
   // dans le ciel : porte-avions au-dessus de la mer, puis base militaire au-dessus de la terre
   const names = [];
@@ -278,7 +278,7 @@ test("pulsar: after a hit the ship is briefly protected, then can be hit again",
 
 test("pulsar: every kind of enemy shoots, each in its own way", () => {
   const counts = {};
-  for (const type of Object.keys(TYPES)) {
+  for (const type of AIR_TYPES) {
     const g = createGame(10); g.level = 8;
     const e = { id: 1, type, x: 50, y: 30, r: TYPES[type].r };
     enemyFire(g, e); counts[type] = g.shots.length;
@@ -379,4 +379,42 @@ test("pulsar: bombs come more often, faster and wider at higher levels", () => {
   const k0 = g.kills;
   for (let i = 0; i < 60 * (b.fuse + 0.1); i++) step(g, DT);
   assert.ok(g.kills > k0);
+});
+
+test("pulsar: in the sky, boats at sea, tanks in the desert, bases in the fields and the jungle", () => {
+  assert.deepEqual([1, 2, 3, 4].map(L => GROUND_UNITS[terrain(L)]), ["boat", "base", "base", "tank"]);
+  // elles arrivent pendant la vague, une sorte par paysage, et seulement dans le ciel
+  const units = theme => { const g = createGame(4, 170, theme); g.energy = 1e9; const seen = new Set();
+    for (let L = 1; L <= 4; L++) { g.level = L; g.phase = "wave"; g.phaseT = 0; g.enemies = [];
+      for (let i = 0; i < 60 * 12; i++) { step(g, DT); g.phaseT = 0; for (const e of g.enemies) if (e.type === "ground") seen.add(L + ":" + e.unit); } }
+    return [...seen].sort(); };
+  assert.deepEqual(units("sky"), ["1:boat", "2:base", "3:base", "4:tank"]);
+  assert.deepEqual(units("space"), []);
+  assert.ok(groundGap(8) < groundGap(1), "more ground units at higher levels");
+});
+
+test("pulsar: ground units roll with the landscape, aim at the plane, and can be destroyed", () => {
+  const g = createGame(6, 170, "sky"); g.spawnAcc = -1e9; g.groundCool = 1e9; g.bombCool = 1e9; g.energy = 1e9;
+  g.x = g.tx = 10;                                                 // l'avion à gauche : ses tirs ratent l'unité
+  const e = spawnGround(g, "base"); e.x = 80; e.y = 20; e.cool = 0.01;
+  const y0 = e.y, n0 = g.shots.length;
+  step(g, DT);
+  assert.ok(Math.abs(e.y - y0 - groundSpeed(g.level) * DT) < 1e-9, "moves exactly with the ground");
+  assert.equal(g.shots.length - n0, GROUND_STATS.base.burst, "a base fires two shells");
+  const s = g.shots.at(-1); assert.ok(s.vx < 0 && s.vy > 0, "shells fly towards the plane");
+  // un tank roule de côté
+  const t = spawnGround(g, "tank"); const x0 = t.x; t.y = 30; for (let i = 0; i < 30; i++) step(g, DT);
+  assert.notEqual(t.x, x0);
+  // pas de percussion avec l'avion, qui vole au-dessus
+  const h = createGame(6, 170, "sky"); h.spawnAcc = -1e9; h.groundCool = 1e9; h.bombCool = 1e9;
+  const u = spawnGround(h, "boat"); u.x = h.x; u.y = h.y; u.cool = 99; const en = h.energy;
+  step(h, DT); assert.equal(h.energy, en);
+  // nos tirs la détruisent, et elle quitte l'écran par le bas sans exploser
+  const k = createGame(6, 170, "sky"); k.spawnAcc = -1e9; k.groundCool = 1e9; k.bombCool = 1e9; k.energy = 1e9;
+  const v = spawnGround(k, "boat"); v.x = k.x; v.y = k.y - 40; v.cool = 99; const kills = k.kills;
+  for (let i = 0; i < 60 * 3 && !v.dead; i++) step(k, DT);
+  assert.ok(v.dead && k.kills === kills + 1);
+  const w = spawnGround(k, "boat"); w.x = 90; w.y = k.h - 3; w.cool = 99; const esc = k.escaped;
+  for (let i = 0; i < 60 * 3; i++) step(k, DT);
+  assert.equal(k.escaped, esc); assert.ok(!k.enemies.includes(w));
 });

@@ -2,7 +2,7 @@
 // défilent sous des nuages (mer, campagne, jungle, désert), chacun avec sa cible de fin de niveau. Dessin seulement : les règles sont dans game.js.
 
 // Couleurs des explosions par type d'ennemi.
-export const SKY_COLORS = { drone: "#ff6a3c", zigzag: "#ffb347", shooter: "#ff8a3c", tank: "#ffd23f", swarm: "#ff5a3c" };
+export const SKY_COLORS = { drone: "#ff6a3c", zigzag: "#ffb347", shooter: "#ff8a3c", tank: "#ffd23f", swarm: "#ff5a3c", ground: "#ffb35a" };
 
 // ---------- Fond : mer ou terre qui défilent, nuages ----------
 // Chaque terrain est une grande image calculée une fois, qu'on fait défiler en boucle.
@@ -310,6 +310,54 @@ export function drawSkyBoss(ctx, b, x, y, r, t, ship) {
   if (angry) {                                                     // fumée quand il est bien touché
     for (let i = 0; i < 4; i++) { const w = (t * 0.8 + i / 4) % 1; ctx.globalAlpha = 0.5 * (1 - w); ctx.fillStyle = "#333"; ctx.beginPath(); ctx.arc(r * (i % 2 ? 0.4 : -0.5) + w * r * 0.4, r * (0.2 - w * 1.4), r * (0.15 + w * 0.3), 0, 7); ctx.fill(); }
     ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+// ---------- Unités au sol : bateau, char, base ----------
+// Vues de dessus, posées sur le paysage. Le canon tourne vers l'avion (e.aim).
+const BASE_COLORS = { land: ["#8d8a7e", "#6d6a60", "#b9a77a"], jungle: ["#5d6b45", "#43502f", "#7d8a55"] };
+function cannon(ctx, aim, len, w, color) {
+  ctx.save(); ctx.rotate(aim - Math.PI / 2);
+  ctx.fillStyle = color; ctx.fillRect(-w / 2, 0, w, len);
+  ctx.fillStyle = "#1d1f22"; ctx.fillRect(-w / 2 - 1, len - 2, w + 2, 3);
+  ctx.restore();
+}
+export function drawGroundUnit(ctx, e, x, y, r, t, terrainName) {
+  const hit = e.flash > 0;
+  ctx.save(); ctx.translate(x, y);
+  if (e.unit === "boat") {                                         // vedette armée qui laisse un sillage
+    ctx.fillStyle = "rgba(255,255,255,.35)";
+    ctx.beginPath(); ctx.moveTo(-r * 0.5, r * 0.9); ctx.lineTo(-r * 1.3, r * 3.4); ctx.lineTo(r * 1.3, r * 3.4); ctx.lineTo(r * 0.5, r * 0.9); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(r * 0.25, r * 0.3, r * 0.62, r * 1.35, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = hit ? "#fff" : "#6f7a86";
+    ctx.beginPath(); ctx.moveTo(0, -r * 1.45); ctx.quadraticCurveTo(r * 0.75, -r * 0.4, r * 0.6, r * 1.1); ctx.lineTo(-r * 0.6, r * 1.1); ctx.quadraticCurveTo(-r * 0.75, -r * 0.4, 0, -r * 1.45); ctx.fill();
+    ctx.fillStyle = hit ? "#fff" : "#a9b3bd"; ctx.fillRect(-r * 0.32, r * 0.05, r * 0.64, r * 0.6);     // cabine
+    ctx.fillStyle = "#3b444d"; ctx.beginPath(); ctx.arc(0, -r * 0.45, r * 0.32, 0, 7); ctx.fill();
+    cannon(ctx, e.aim, r * 0.95, r * 0.2, "#2f363d");
+  } else if (e.unit === "tank") {                                  // char couleur sable, chenilles et tourelle
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(-r * 0.75, -r * 0.9, r * 1.7, r * 2);
+    ctx.fillStyle = "#3b3326";                                     // chenilles qui défilent
+    ctx.fillRect(-r * 0.95, -r, r * 0.4, r * 2); ctx.fillRect(r * 0.55, -r, r * 0.4, r * 2);
+    ctx.fillStyle = "#6a5c44"; const off = (t * 20 * (e.vx || 1)) % 4;
+    for (let k = -r; k < r; k += 4) { ctx.fillRect(-r * 0.95, k + off, r * 0.4, 1.4); ctx.fillRect(r * 0.55, k + off, r * 0.4, 1.4); }
+    ctx.fillStyle = hit ? "#fff" : "#c8a96a"; ctx.fillRect(-r * 0.6, -r * 0.85, r * 1.2, r * 1.7);
+    ctx.fillStyle = hit ? "#fff" : "#a88b52"; ctx.beginPath(); ctx.arc(0, 0, r * 0.5, 0, 7); ctx.fill();
+    cannon(ctx, e.aim, r * 1.25, r * 0.22, "#5e4d2e");
+    ctx.fillStyle = "#8a7243"; ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, 7); ctx.fill();
+  } else {                                                         // base : bunker en béton ou camouflé, sacs de sable, canon
+    const [c1, c2, c3] = BASE_COLORS[terrainName] || BASE_COLORS.land;
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(-r * 0.85, -r * 0.75, r * 1.9, r * 1.8);
+    ctx.fillStyle = c3; for (let a = 0; a < 12; a++) { const ang = a / 12 * 6.283; ctx.beginPath(); ctx.ellipse(Math.cos(ang) * r * 1.05, Math.sin(ang) * r * 1.05, r * 0.26, r * 0.18, ang, 0, 7); ctx.fill(); }
+    ctx.fillStyle = hit ? "#fff" : c1; ctx.beginPath(); ctx.arc(0, 0, r * 0.85, 0, 7); ctx.fill();
+    ctx.fillStyle = hit ? "#fff" : c2; ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, 7); ctx.fill();
+    if (terrainName === "jungle" && !hit) { ctx.fillStyle = "rgba(40,70,30,.55)"; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(Math.cos(k * 1.7) * r * 0.5, Math.sin(k * 2.3) * r * 0.5, r * 0.22, 0, 7); ctx.fill(); } }
+    ctx.fillStyle = "#1d1f22"; ctx.fillRect(-r * 0.5, r * 0.62, r, r * 0.14);           // meurtrière
+    cannon(ctx, e.aim - 0.11, r * 1.1, r * 0.18, "#2b2e31"); cannon(ctx, e.aim + 0.11, r * 1.1, r * 0.18, "#2b2e31");
+  }
+  if (e.hp < e.max) {                                              // barre de vie quand elle est touchée
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(-r, -r * 1.5 - 6, 2 * r, 4);
+    ctx.fillStyle = "#5dff8f"; ctx.fillRect(-r, -r * 1.5 - 6, 2 * r * Math.max(0, e.hp / e.max), 4);
   }
   ctx.restore();
 }

@@ -118,9 +118,9 @@ body.sky .over{background:radial-gradient(ellipse at center,rgba(10,40,70,.35),r
 </div>
 
 <script type="module">
-import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, scenery, weapon, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, scenery, weapon, groundSpeed, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
 import { spaceResize, drawSpaceBackground } from "./space.js";
-import { SKY_COLORS, skyResize, drawSkyBackground, drawClouds, drawJet, drawSkyEnemy, drawSkyBoss } from "./sky.js";
+import { SKY_COLORS, skyResize, drawSkyBackground, drawClouds, drawJet, drawSkyEnemy, drawSkyBoss, drawGroundUnit } from "./sky.js";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -336,8 +336,10 @@ function handle(events) {
   let shotSound = false, parrySound = false, kills = 0;
   for (const e of events) {
     if (e.type === "kill") {
-      const big = e.kind === "tank";
-      burst(X(e.x), Y(e.y), [COLORS[e.kind], "#ffffff", "#ffd23f"], big ? 46 : 16, big ? 260 : 170, big ? 0.9 : 0.5, big ? 3.5 : 2.5);
+      const big = e.kind === "tank", gnd = e.kind === "ground";     // unité au sol : explosion moyenne et fumée noire
+      burst(X(e.x), Y(e.y), [COLORS[e.kind], "#ffffff", "#ffd23f"], big ? 46 : gnd ? 30 : 16, big ? 260 : gnd ? 200 : 170, big ? 0.9 : gnd ? 0.7 : 0.5, big ? 3.5 : 3);
+      if (gnd) burst(X(e.x), Y(e.y), ["#2b2b2b", "#555555"], 14, 60, 1.2, 4.5);
+      if (gnd) kills++;
       if (!e.rammed) pops.push({ x: X(e.x), y: Y(e.y), t: 0 });
       kills += big ? 3 : 1;
       if (big) shake = Math.max(shake, 0.45);
@@ -373,7 +375,7 @@ function handle(events) {
       parts.push({ x: X(e.x), y: Y(e.y), vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60, life: 0.25, max: 0.25, color: "#b9ffd0", r: 3.5 });
       parrySound = true;
     } else if (e.type === "hit") { if (Math.random() < 0.4) parts.push({ x: X(e.x), y: Y(e.y), vx: 0, vy: -20, life: 0.12, max: 0.12, color: "#fff", r: 3 }); }
-    else if (e.type === "enemy-shot") shotSound = true;
+    else if (e.type === "enemy-shot") { shotSound = true; if (e.kind === "ground") beep(130, 0.12, "triangle", 0.06, -70); }   // coup de canon sourd
     else if (e.type === "hurt") {
       shake = 0.6; redFlash = 0.35; noise(0.4, 0.3, 500); beep(220, 0.3, "sawtooth", 0.08, -150);
       burst(X(game.x), Y(game.y), ["#4cf2ff", "#ffffff"], 24, 200, 0.6);
@@ -411,11 +413,13 @@ const sky = () => (game ? game.theme : store.theme) === "sky";
 // Le décor change à chaque niveau : 4 paysages dans le ciel, 4 décors dans l'espace.
 const SCENE_LABELS = { sea: "🌊 Mer", land: "🌾 Campagne", jungle: "🌴 Jungle", desert: "🏜️ Désert",
   fire: "🔥 Nébuleuse de feu", planet: "🪐 Planète bleue", pillars: "🌌 Piliers violets", blackhole: "🕳️ Trou noir" };
+let cloudArgs = [0, 1];
 function drawBackground(dt, speed, t) {
   const level = game ? game.level : 1;
   if (sky()) {
-    drawSkyBackground(ctx, W, H, dt, speed, terrain(level));
-    drawClouds(ctx, W, H, dt, speed, game ? 1 : 0.4);
+    // en partie, le sol défile exactement à la vitesse des unités au sol, pour qu'elles y restent posées
+    drawSkyBackground(ctx, W, H, dt, game ? groundSpeed(level) * S / 26 : speed, terrain(level));
+    if (game) cloudArgs = [dt, speed]; else drawClouds(ctx, W, H, dt, speed, 0.4);   // en partie : nuages dessinés par drawGame, au-dessus du sol
     return;
   }
   drawSpaceBackground(ctx, W, H, dt, speed, scenery("space", level), t);
@@ -555,9 +559,11 @@ function drawBombs(t) {
   ctx.shadowBlur = 0;
 }
 function drawGame(t) {
+  for (const e of game.enemies) if (e.type === "ground") drawGroundUnit(ctx, e, X(e.x), Y(e.y), e.r * S, t, terrain(game.level));   // au sol, sous tout le reste
+  if (sky()) drawClouds(ctx, W, H, cloudArgs[0], cloudArgs[1], 1);                                                                      // les nuages passent au-dessus du sol
   drawBombZones(t);
   if (game.boss) drawBoss(game.boss, t);
-  for (const e of game.enemies) drawEnemy(e, t);
+  for (const e of game.enemies) if (e.type !== "ground") drawEnemy(e, t);
   const bc = bulletColor(game.level);
   ctx.shadowColor = bc; ctx.shadowBlur = 10;
   for (const b of game.bullets) {                                  // tirs du joueur : capsules lumineuses

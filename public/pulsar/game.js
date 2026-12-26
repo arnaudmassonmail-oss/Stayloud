@@ -89,6 +89,22 @@ export const TYPES = {
   swarm:   { r: 3,   hp: 0.8, pts: 8,  from: 3, cd: 4.5, pattern: "down" },
   shooter: { r: 5,   hp: 3,   pts: 30, from: 3, cd: 1.7, pattern: "spread" },
   tank:    { r: 8.5, hp: 11,  pts: 70, from: 4, cd: 2.4, pattern: "ring" },
+  ground:  { r: 5.5, hp: 4,   pts: 40, from: 1, cd: 2.4, pattern: "ground", onGround: true },   // unités au sol, dans le ciel seulement
+};
+
+export const AIR_TYPES = Object.keys(TYPES).filter(k => !TYPES[k].onGround);   // ennemis volants
+
+// ---------- Unités au sol (thème ciel) ----------
+// Elles avancent avec le paysage et tirent des obus vers l'avion : bateaux sur la mer, chars dans le désert,
+// bases (bunker et canon) dans la campagne et la jungle. On peut les détruire ; elles ne percutent pas l'avion
+// (il vole au-dessus) et quittent l'écran par le bas sans exploser.
+export const GROUND_UNITS = { sea: "boat", land: "base", jungle: "base", desert: "tank" };
+export const groundSpeed = level => 8 * (1 + 0.08 * level);                     // vitesse du sol qui défile
+export const groundGap = level => Math.max(1.6, 4.2 - 0.3 * (level - 1));        // secondes entre deux unités
+export const GROUND_STATS = {
+  boat: { hp: 1, r: 5.5, cd: 1, burst: 1 },        // bateau : un obus visé
+  tank: { hp: 1.3, r: 5, cd: 0.85, burst: 1 },     // char : obus plus fréquents, roule de côté
+  base: { hp: 1.8, r: 6.5, cd: 1.2, burst: 2 },    // base : immobile, plus solide, deux obus à la fois
 };
 
 // ---------- Le gros monstre de fin de niveau ----------
@@ -124,9 +140,9 @@ export function bossPatterns(level) {
 
 export function createGame(seed = Date.now(), h = 160, theme = "space") {
   return {
-    seed, rand: rng(seed), bombRand: rng(seed ^ 0x5bd1e995), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
+    seed, rand: rng(seed), bombRand: rng(seed ^ 0x5bd1e995), groundRand: rng(seed ^ 0x27d4eb2f), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
     energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
-    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0, bombs: [], bombCool: 6, bombHits: 0,
+    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0, bombs: [], bombCool: 6, bombHits: 0, groundCool: 3,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
 }
@@ -211,7 +227,7 @@ function addEnemy(g, type, x, y, extra = {}) {
 
 export function spawn(g) {
   const r = g.rand, L = g.level;
-  const pool = Object.keys(TYPES).filter(k => TYPES[k].from <= L);
+  const pool = AIR_TYPES.filter(k => TYPES[k].from <= L);
   const weights = { drone: 5, zigzag: 3, swarm: 1.4, shooter: 1.8, tank: 0.6 + 0.05 * L };
   const total = pool.reduce((s, k) => s + weights[k], 0);
   let pick = r() * total, type = pool[0];
@@ -224,6 +240,20 @@ export function spawn(g) {
   else if (type === "shooter") addEnemy(g, type, x, -8, { vy: 30, stopAt: 20 + r() * (g.h * 0.28) });
   else if (type === "tank") addEnemy(g, type, Math.max(14, Math.min(WORLD_W - 14, x)), -12, { vy: 9 + 0.5 * L });
   else addEnemy(g, type, x, -8, { vy: 26 + 2.2 * L + r() * 8 });
+}
+
+export function spawnGround(g, unit = GROUND_UNITS[terrain(g.level)]) {
+  const r = g.groundRand, st = GROUND_STATS[unit], k = toughness(g.level), hp = TYPES.ground.hp * st.hp * k;
+  const x = 10 + r() * (WORLD_W - 20);
+  const e = { id: ++g.id, type: "ground", unit, x, y: -8, x0: x, r: st.r, hp, max: hp, age: 0, cool: 0.8 + r() * 1.2, flash: 0,
+    vx: unit === "tank" ? (r() < 0.5 ? -1 : 1) * (4 + r() * 4) : 0, phase: r() * 6.28, aim: Math.PI / 2 };
+  g.enemies.push(e);
+  return e;
+}
+export function groundFire(g, e) {
+  const v = shotSpeed(g.level) * 0.85, n = GROUND_STATS[e.unit].burst;
+  for (let i = 0; i < n; i++) enemyShot(g, e, e.aim + (n > 1 ? (i - (n - 1) / 2) * 0.22 : 0), v, 1.9);
+  g.events.push({ type: "enemy-shot", kind: "ground", unit: e.unit });
 }
 
 export function setMode(g, mode) {
@@ -337,6 +367,8 @@ export function step(g, dt) {
     while (g.spawnAcc >= 1) { g.spawnAcc--; spawn(g); }
   }
   if (g.boss) updateBoss(g, dt);
+  // Unités au sol : dans le ciel, pendant la vague.
+  if (g.theme === "sky" && g.phase === "wave") { g.groundCool -= dt; if (g.groundCool <= 0) { spawnGround(g); g.groundCool = groundGap(g.level) * (0.75 + 0.5 * g.groundRand()); } }
   // Bombes : pendant la vague et le combat, pas pendant le répit.
   if (g.phase !== "rest") { g.bombCool -= dt; if (g.bombCool <= 0) { dropBomb(g); g.bombCool = bombGap(g.level) * (0.8 + 0.4 * g.bombRand()); } }
   for (const b of g.bombs) {
@@ -355,6 +387,15 @@ export function step(g, dt) {
   const boost = fireBoost(g.level);
   for (const e of g.enemies) {
     e.age += dt; e.flash = Math.max(0, e.flash - dt);
+    if (e.type === "ground") {
+      e.y += groundSpeed(g.level) * dt;
+      if (e.unit === "tank") { e.x += e.vx * dt; if (e.x < 8 || e.x > WORLD_W - 8) e.vx = -e.vx; }
+      else if (e.unit === "boat") e.x += Math.sin(e.age * 0.7 + e.phase) * 3 * dt;
+      e.aim = Math.atan2(g.y - e.y, g.x - e.x);                    // le canon suit l'avion
+      e.cool -= dt * boost;
+      if (e.cool <= 0) { e.cool += GROUND_STATS[e.unit].cd * TYPES.ground.cd * (0.8 + 0.4 * g.groundRand()); if (e.y > 4 && e.y < g.y - 20) groundFire(g, e); }
+      continue;
+    }
     if (e.type === "zigzag") { e.y += e.vy * dt; e.x = e.x0 + 17 * Math.sin(e.age * 2.4 + e.phase); }
     else if (e.type === "shooter") {
       if (e.age < 7) e.y = Math.min(e.stopAt, e.y + e.vy * dt); else e.y += e.vy * 1.2 * dt;
@@ -394,13 +435,13 @@ export function step(g, dt) {
   if (g.bubble > 0) {
     const R = bubbleRadius(g);
     for (const s of g.shots) if (!s.dead && near(s, g, R + s.r)) { s.dead = true; g.parried++; g.events.push({ type: "parry", x: s.x, y: s.y, bubble: true }); }
-    for (const e of g.enemies) if (!e.dead && e.type !== "tank" && near(e, g, R + e.r)) {
+    for (const e of g.enemies) if (!e.dead && e.type !== "tank" && e.type !== "ground" && near(e, g, R + e.r)) {
       e.dead = true; g.kills++; g.score += TYPES[e.type].pts * g.level;
       g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r });
     }
   }
   // Collisions avec les ennemis : l'ennemi explose (sauf la forteresse), on perd de l'énergie.
-  if (g.bubble <= 0) for (const e of g.enemies) if (!e.dead && near(e, g, e.r + SHIP_R * 0.8)) {
+  if (g.bubble <= 0) for (const e of g.enemies) if (!e.dead && e.type !== "ground" && near(e, g, e.r + SHIP_R * 0.8)) {
     const tank = e.type === "tank";
     if (hurt(g, tank ? DAMAGE.ramTank : DAMAGE.ram, e.x, e.y) && !tank) { e.dead = true; g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r, rammed: true }); }
     if (!g.alive) break;
@@ -412,7 +453,7 @@ export function step(g, dt) {
   }
 
   // Ennemis manqués qui touchent le bas de l'écran.
-  for (const e of g.enemies) if (!e.dead && e.y >= g.h - 2) escape(g, e);
+  for (const e of g.enemies) if (!e.dead && e.type !== "ground" && e.y >= g.h - 2) escape(g, e);
   const inside = o => o.y > -30 && o.y < g.h + 15 && o.x > -15 && o.x < WORLD_W + 15;
   g.bullets = g.bullets.filter(b => !b.dead && inside(b));
   g.shots = g.shots.filter(s => !s.dead && inside(s));
