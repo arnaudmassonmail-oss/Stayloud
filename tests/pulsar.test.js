@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES, AIR_TYPES, GROUND_UNITS, GROUND_STATS, spawnGround, groundGap, groundSpeed } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES, AIR_TYPES, GROUND_UNITS, GROUND_STATS, spawnGround, groundGap, groundSpeed, spawnArmored, armoredHp, ARMOR_HITS, shotColor, SHOT_COLORS } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -198,12 +198,12 @@ test("pulsar: a fortress lets out more debris, and the bubble stops them", () =>
   assert.equal(g.energy, MAX_ENERGY, "the bubble protects from debris");
 });
 
-test("pulsar: two settings, space or sky, with the same rules apart from the ground units", () => {
+test("pulsar: two settings, space or sky, with the same rules apart from armored enemies and ground units", () => {
   assert.equal(createGame(1).theme, "space");
   assert.equal(createGame(1, 160, "sky").theme, "sky");
   assert.equal(createGame(1, 160, "jungle").theme, "space", "unknown setting falls back to space");
-  // mêmes ennemis volants, mêmes tirs, même partie : seuls le décor et les unités au sol du ciel changent
-  const run = theme => { const g = createGame(77, 170, theme); g.groundCool = 1e9; for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
+  // mêmes ennemis des vagues, mêmes tirs, même partie : seuls le décor, les blindés de l'espace et les unités au sol du ciel changent
+  const run = theme => { const g = createGame(77, 170, theme); g.groundCool = 1e9; g.armorCool = 1e9; for (let i = 0; i < 60 * 15; i++) { bot(g); step(g, DT); } return [g.score, g.energy, g.kills, g.enemies.length].join(); };
   assert.equal(run("sky"), run("space"));
   // dans le ciel : porte-avions au-dessus de la mer, puis base militaire au-dessus de la terre
   const names = [];
@@ -417,4 +417,44 @@ test("pulsar: ground units roll with the landscape, aim at the plane, and can be
   const w = spawnGround(k, "boat"); w.x = 90; w.y = k.h - 3; w.cool = 99; const esc = k.escaped;
   for (let i = 0; i < 60 * 3; i++) step(k, DT);
   assert.equal(k.escaped, esc); assert.ok(!k.enemies.includes(w));
+});
+
+test("pulsar: armored enemies in space take 5 hits of the focused shot, at every level, and fire heavy purple shells", () => {
+  for (const L of [1, 3, 6, 10]) {
+    const hits = Math.ceil(armoredHp(L) / weapon(L).dmg);
+    assert.equal(hits, ARMOR_HITS, `level ${L}: ${hits} hits`);
+    assert.ok(Math.ceil(armoredHp(L) / spreadWeapon(L).dmg) > ARMOR_HITS, "the spread shot needs more hits");
+  }
+  // ils arrivent pendant la vague, seulement dans l'espace
+  const count = theme => { const g = createGame(8, 170, theme); g.energy = 1e9; let n = 0;
+    for (let i = 0; i < 60 * 40; i++) { step(g, DT); g.phaseT = Math.min(g.phaseT, 10); n = Math.max(n, g.enemies.filter(e => e.type === "armored").length); } return n; };
+  assert.ok(count("space") >= 1); assert.equal(count("sky"), 0);
+  // un vrai combat : exactement 5 tirs concentrés le détruisent
+  const g = createGame(12); g.spawnAcc = -1e9; g.armorCool = 1e9; g.bombCool = 1e9; g.energy = 1e9; g.fireAcc = -1e9;
+  const e = spawnArmored(g); e.cool = 99; e.phase = 0;
+  for (let k = 1; k <= ARMOR_HITS; k++) {
+    assert.ok(!e.dead, `still alive before hit ${k}`);
+    g.bullets.push({ kind: "focus", x: e.x, y: e.y + 1, vx: 0, vy: 0, r: 2, dmg: weapon(1).dmg }); step(g, DT);
+  }
+  assert.ok(e.dead || !g.enemies.includes(e), "destroyed by the 5th hit");
+  // ses tirs (et ceux de la forteresse) sont lourds, ceux des autres non
+  const h = createGame(13); h.spawnAcc = -1e9; h.armorCool = 1e9; h.bombCool = 1e9;
+  const a = spawnArmored(h); a.y = 40; a.age = 1; a.stopAt = 40; a.cool = 0.001; step(h, DT);
+  assert.ok(h.shots.length === 2 && h.shots.every(s => s.heavy && s.r > 2));
+  const k = createGame(14); k.level = 8; enemyFire(k, { id: 1, type: "tank", x: 50, y: 30, r: 8 }); enemyFire(k, { id: 2, type: "drone", x: 50, y: 30, r: 4 });
+  assert.equal(k.shots.filter(s => s.heavy).length, 12); assert.equal(k.shots.filter(s => !s.heavy).length, 1);
+  // la bulle ne les détruit pas, et les percuter coûte cher
+  const m = createGame(15); m.spawnAcc = -1e9; m.armorCool = 1e9; m.bombCool = 1e9;
+  const b = spawnArmored(m); Object.assign(b, { x: m.x, x0: m.x, y: m.y, stopAt: m.y, phase: 0, cool: 99 }); const en = m.energy;
+  step(m, DT); assert.equal(m.energy, en - DAMAGE.ramTank); assert.ok(!b.dead);
+});
+
+test("pulsar: our shots grow and change colour with every level", () => {
+  for (let L = 1; L < 8; L++) {
+    assert.ok(weapon(L + 1).r > weapon(L).r && spreadWeapon(L + 1).r > spreadWeapon(L).r, `bigger at level ${L + 1}`);
+    assert.notEqual(shotColor(L + 1, "focus"), shotColor(L, "focus"));
+    assert.notEqual(shotColor(L + 1, "spread"), shotColor(L, "spread"));
+  }
+  assert.equal(new Set(SHOT_COLORS.focus).size, SHOT_COLORS.focus.length, "all colours differ");
+  assert.equal(shotColor(SHOT_COLORS.focus.length + 1), shotColor(1), "then the cycle starts again");
 });

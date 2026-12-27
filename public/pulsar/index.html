@@ -118,7 +118,7 @@ body.sky .over{background:radial-gradient(ellipse at center,rgba(10,40,70,.35),r
 </div>
 
 <script type="module">
-import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, scenery, weapon, groundSpeed, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
+import { createGame, step, move, toggleMode, bubbleRadius, BUBBLE_WARN, terrain, scenery, weapon, groundSpeed, shotColor, ARMOR_HITS, WORLD_W, SHIP_R, SHIP_SPEED, HIT_R, MAX_ENERGY } from "./game.js";
 import { spaceResize, drawSpaceBackground } from "./space.js";
 import { SKY_COLORS, skyResize, drawSkyBackground, drawClouds, drawJet, drawSkyEnemy, drawSkyBoss, drawGroundUnit } from "./sky.js";
 
@@ -147,7 +147,12 @@ addEventListener("resize", resize);
 
 // ---------- Son ----------
 let ac = null;
-function audio() { if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { } if (ac && ac.state === "suspended") ac.resume(); return ac; }
+function audio() {
+  if (!ac) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { }
+  if (ac && ac.state === "suspended") ac.resume();
+  if (ac && !boomsAsked) prepareBooms(ac);                        // les explosions s'enregistrent dès le premier son
+  return ac;
+}
 function beep(freq, dur = 0.08, type = "sine", vol = 0.1, slide = 0, delay = 0) {
   if (!store.sound) return; const a = audio(); if (!a) return;
   const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + delay;
@@ -155,10 +160,11 @@ function beep(freq, dur = 0.08, type = "sine", vol = 0.1, slide = 0, delay = 0) 
   g.gain.setValueAtTime(0.0001, a.currentTime); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
 }
+const noiseBufs = {};
 function noise(dur = 0.3, vol = 0.2, freq = 1200) {
   if (!store.sound) return; const a = audio(); if (!a) return;
-  const b = a.createBuffer(1, a.sampleRate * dur | 0, a.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  let b = noiseBufs[dur];                                          // fabriqué une fois par durée, puis réutilisé
+  if (!b) { b = noiseBufs[dur] = a.createBuffer(1, a.sampleRate * dur | 0, a.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2; }
   const s = a.createBufferSource(), g = a.createGain(), f = a.createBiquadFilter();
   f.type = "lowpass"; f.frequency.value = freq; s.buffer = b; g.gain.value = vol;
   s.connect(f).connect(g).connect(a.destination); s.start();
@@ -169,7 +175,10 @@ function noise(dur = 0.3, vol = 0.2, freq = 1200) {
 //  3. le corps : du bruit « brun » (grave et granuleux, celui des explosions et du tonnerre), qui roule et s'assourdit ;
 //  4. l'écho : la détonation qui résonne au loin pendant une à deux secondes.
 // size : 1 pour un petit ennemi, jusqu'à 3 pour un gros ou une bombe. Le ciel sonne un peu plus sourd que l'espace.
-let brownBuf = null, lastBoom = 0, shaper = null, echo = null;
+// Pour ne pas faire ramer le téléphone, ces explosions ne sont pas fabriquées à chaque fois : le jeu les enregistre
+// une seule fois, en silence (6 enregistrements : 3 tailles × 2 thèmes), puis rejoue l'enregistrement. Une explosion
+// ne coûte plus que 2 éléments audio au lieu d'une quinzaine, et pas plus de 4 explosions ne sonnent en même temps.
+let brownBuf = null, shaper = null, echo = null;
 function brownNoise(a) {                                          // bruit brun : chaque valeur part de la précédente
   if (!brownBuf) {
     brownBuf = a.createBuffer(1, a.sampleRate * 3, a.sampleRate); const d = brownBuf.getChannelData(0); let v = 0;
@@ -196,12 +205,8 @@ function layer(a, t, dur, vol, f0, f1, attack, dest, rate = 1) {  // bruit brun 
   s.connect(f).connect(g); g.connect(a.destination); if (dest) g.connect(dest);
   s.start(t, Math.random() * 1.8); s.stop(t + dur + 0.05);
 }
-function explode(size = 1, theme = "space") {
-  if (!store.sound) return; const a = audio(); if (!a) return;
-  const now = a.currentTime;
-  if (now - lastBoom < 0.07 && size < 2) return;                 // plusieurs à la fois : une seule explosion
-  lastBoom = now;
-  const sky = theme === "sky", k = Math.min(3, size), t = now, V = 0.6;   // V : volume général des explosions
+function synthBoom(a, size, theme) {                              // a : contexte d'enregistrement hors ligne, départ à 0
+  const sky = theme === "sky", k = Math.min(3, size), t = 0.001, V = 0.6;   // V : volume général des explosions
   const dur = 0.7 + 0.35 * k, ech = echoBus(a);                    // 1 s pour un petit, 1,75 s pour un gros
   // 1. claquement
   const c = a.createBufferSource(), cf = a.createBiquadFilter(), cs = drive(a), cg = a.createGain();
@@ -218,6 +223,33 @@ function explode(size = 1, theme = "space") {
   layer(a, t + 0.005, dur, (0.55 + 0.18 * k) * V, sky ? 900 : 1100, 60, 0.02, ech, 1);
   layer(a, t + 0.05, dur * 1.3, (0.3 + 0.1 * k) * V, 300, 40, 0.12, null, 0.6);
   if (k >= 2) layer(a, t + 0.16, dur * 0.9, (0.3 + 0.08 * k) * V, 700, 50, 0.03, ech, 0.8);
+}
+let booms = null, boomsAsked = false, lastBoom = -1, voices = [];
+function prepareBooms(a) {                                        // enregistre les 6 explosions, une fois, en arrière-plan
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, out = {};
+  if (boomsAsked || !OAC) return; boomsAsked = true;
+  const jobs = [];
+  for (const theme of ["space", "sky"]) for (const size of [1, 2, 3]) {
+    const len = 0.7 + 0.35 * size, oc = new OAC(1, Math.ceil(a.sampleRate * (len * 1.3 + 0.9)), a.sampleRate);
+    echo = null; synthBoom(oc, size, theme);
+    jobs.push(oc.startRendering().then(buf => { out[theme + size] = buf; }));
+  }
+  echo = null;
+  Promise.all(jobs).then(() => { booms = out; }, () => { boomsAsked = false; });
+}
+function explode(size = 1, theme = "space", force = false) {
+  if (!store.sound) return; const a = audio(); if (!a) return;
+  if (!booms) { prepareBooms(a); return; }
+  const now = a.currentTime;
+  voices = voices.filter(v => v > now);
+  if (!force && (now - lastBoom < 0.09 || voices.length >= 4)) return;   // trop d'explosions à la fois : on n'en entend qu'une partie
+  lastBoom = now;
+  const k = Math.max(1, Math.min(3, Math.round(size))), buf = booms[(theme === "sky" ? "sky" : "space") + k];
+  const s = a.createBufferSource(), g = a.createGain();
+  s.buffer = buf; s.playbackRate.value = 0.92 + Math.random() * 0.16;      // un peu différente à chaque fois
+  g.gain.value = 1;
+  s.connect(g).connect(a.destination); s.start(now);
+  voices.push(now + buf.duration / s.playbackRate.value);
 }
 
 // ---------- État ----------
@@ -323,7 +355,7 @@ $("shareBtn").onclick = () => navigator.share({ title: "Pulsar", text: `J'ai fai
 document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
 
 // ---------- Effets ----------
-const SPACE_COLORS = { drone: "#ff4fa3", zigzag: "#5dff8f", shooter: "#ff9a3c", tank: "#a77bff", swarm: "#ffd23f" };
+const SPACE_COLORS = { drone: "#ff4fa3", zigzag: "#5dff8f", shooter: "#ff9a3c", tank: "#a77bff", swarm: "#ffd23f", armored: "#c25bff" };
 let COLORS = SPACE_COLORS;
 function burst(x, y, colors, n, speed, life, size = 2.5) {
   for (let i = 0; i < n; i++) {
@@ -336,7 +368,7 @@ function handle(events) {
   let shotSound = false, parrySound = false, kills = 0;
   for (const e of events) {
     if (e.type === "kill") {
-      const big = e.kind === "tank", gnd = e.kind === "ground";     // unité au sol : explosion moyenne et fumée noire
+      const big = e.kind === "tank", gnd = e.kind === "ground" || e.kind === "armored";   // unité au sol, blindé : explosion moyenne
       burst(X(e.x), Y(e.y), [COLORS[e.kind], "#ffffff", "#ffd23f"], big ? 46 : gnd ? 30 : 16, big ? 260 : gnd ? 200 : 170, big ? 0.9 : gnd ? 0.7 : 0.5, big ? 3.5 : 3);
       if (gnd) burst(X(e.x), Y(e.y), ["#2b2b2b", "#555555"], 14, 60, 1.2, 4.5);
       if (gnd) kills++;
@@ -360,7 +392,7 @@ function handle(events) {
       const x = X(e.x), y = Y(e.y), R = e.r * S;
       burst(x, y, ["#ff9a3c", "#ffd23f", "#ffffff", "#ff3b3b"], 60, 300, 0.9, 3.5);
       blasts.push({ x, y, t: 0, r: R, full: true });
-      explode(3, game.theme); shake = Math.max(shake, 0.7);
+      explode(3, game.theme, true); shake = Math.max(shake, 0.7);
       if (navigator.vibrate && e.hit) navigator.vibrate([80, 30, 120]);
     }
     else if (e.type === "escape") {                                // ennemi manqué : explosion au ras du bas
@@ -394,7 +426,7 @@ function handle(events) {
       const x = X(e.x), y = Y(e.y);
       burst(x, y, ["#ff3b5a", "#ffd23f", "#ffffff", "#ff9a3c", "#a77bff"], 140, 420, 1.6, 4.5);
       for (let k = 0; k < 5; k++) setTimeout(() => burst(x + (Math.random() - .5) * 120, y + (Math.random() - .5) * 80, ["#ffd23f", "#fff"], 30, 220, 0.8, 3.5), k * 140);
-      shake = 1.2; explode(3, game.theme); setTimeout(() => explode(3, game.theme), 180); setTimeout(() => explode(2.5, game.theme), 420); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 200]);
+      shake = 1.2; explode(3, game.theme, true); setTimeout(() => explode(3, game.theme, true), 180); setTimeout(() => explode(2.5, game.theme, true), 420); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 200]);
       pops.push({ x, y: y + 20, t: 0, txt: "+" + (500 * (game.level - 1)).toLocaleString("fr-FR"), c: "#ffd23f" });
     } else if (e.type === "level") {
       const what = SCENE_LABELS[scenery(game.theme, e.level)] + " · " + (e.newWeapon ? e.weapon + " !" : "Tirs plus forts");
@@ -462,6 +494,20 @@ function drawEnemy(e, t) {
     ctx.fillRect(-r * 0.2, r * 0.3, r * 0.4, r * 0.7); ctx.shadowBlur = 0;
     ctx.fillStyle = "#3a1600"; ctx.fillRect(-r * 0.55, -r * 0.35, r * 0.3, r * 0.3); ctx.fillRect(r * 0.25, -r * 0.35, r * 0.3, r * 0.3);
     ctx.fillStyle = e.cool < 0.5 ? "#ff3b3b" : "#ffd2a8"; ctx.beginPath(); ctx.arc(0, r * 1.05, r * 0.16, 0, 7); ctx.fill();
+  } else if (e.type === "armored") {                               // blindé : coque d'acier, cœur violet, 5 plaques de blindage
+    ctx.shadowColor = HEAVY_SHOT; ctx.fillStyle = e.flash > 0 ? "#ffffff" : "#5b6478";
+    ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#8d97ad"; ctx.lineWidth = 2; ctx.stroke();
+    const left = Math.max(0, Math.ceil(ARMOR_HITS * e.hp / e.max - 1e-9));   // plaques restantes = coups encore nécessaires
+    for (let i = 0; i < ARMOR_HITS; i++) {
+      const a = -Math.PI / 2 + (i - (ARMOR_HITS - 1) / 2) * 0.62;
+      ctx.fillStyle = i < left ? "#c9d3e8" : "rgba(30,20,50,.6)";
+      ctx.save(); ctx.rotate(a); ctx.fillRect(r * 0.72, -r * 0.16, r * 0.42, r * 0.32); ctx.restore();
+    }
+    const gr = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 0.5);
+    gr.addColorStop(0, "#fff"); gr.addColorStop(0.4, HEAVY_SHOT); gr.addColorStop(1, "#2a0d4a");
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 0.45 * (1 + 0.08 * Math.sin(t * 8)), 0, 7); ctx.fill();
+    ctx.fillStyle = "#3a3f4d"; ctx.fillRect(-r * 0.32, r * 0.55, r * 0.22, r * 0.5); ctx.fillRect(r * 0.1, r * 0.55, r * 0.22, r * 0.5);   // deux canons
   } else if (e.type === "tank") {                                  // forteresse blindée à hexagone
     ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 6; ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
     ctx.fillStyle = "rgba(20,10,50,.55)"; ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, 7); ctx.fill();
@@ -521,7 +567,7 @@ function drawBoss(b, t) {
   }
   ctx.restore();
 }
-function bulletColor(level) { return level >= 9 ? "#ff4fa3" : level >= 5 ? "#ffd23f" : "#4cf2ff"; }
+const HEAVY_SHOT = "#c25bff";                                     // obus des ennemis coriaces
 // Bombe : au sol, une zone rouge qui se remplit et clignote de plus en plus vite ;
 // au-dessus, la bombe qui tombe du haut de l'écran et grossit en approchant.
 function drawBombZones(t) {
@@ -564,19 +610,21 @@ function drawGame(t) {
   drawBombZones(t);
   if (game.boss) drawBoss(game.boss, t);
   for (const e of game.enemies) if (e.type !== "ground") drawEnemy(e, t);
-  const bc = bulletColor(game.level);
-  ctx.shadowColor = bc; ctx.shadowBlur = 10;
-  for (const b of game.bullets) {                                  // tirs du joueur : capsules lumineuses
-    const r = b.r * S;
-    if (b.kind === "spread") {                                     // éventail : petites flèches orange, très nombreuses
-      ctx.shadowColor = "#ff9a3c"; ctx.fillStyle = "#ffb347";
-      ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.55, r * 1.9, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
-      ctx.fillStyle = "#fff4d6"; ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.25, r * 1.1, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
-      ctx.shadowColor = bc; continue;
+  // tirs du joueur : une couleur par niveau, plus gros et plus lumineux à mesure qu'on avance
+  const fc = shotColor(game.level, "focus"), sc = shotColor(game.level, "spread"), glow = 8 + Math.min(14, game.level * 1.5);
+  ctx.shadowBlur = glow;
+  for (const b of game.bullets) {
+    const r = b.r * S, x = X(b.x), y = Y(b.y), a = Math.atan2(b.vx, -b.vy);
+    if (b.kind === "spread") {                                     // éventail : petites flèches, très nombreuses
+      ctx.shadowColor = sc; ctx.fillStyle = sc;
+      ctx.beginPath(); ctx.ellipse(x, y, r * 0.55, r * 1.9, a, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fffbea"; ctx.beginPath(); ctx.ellipse(x, y, r * 0.25, r * 1.1, a, 0, 7); ctx.fill();
+      continue;
     }
-    ctx.fillStyle = bc;
-    ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.75, r * 1.7, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), r * 0.35, r * 1.1, Math.atan2(b.vx, -b.vy), 0, 7); ctx.fill();
+    ctx.shadowColor = fc; ctx.fillStyle = fc;                      // concentré : capsule, avec une traînée dès le niveau 3
+    if (game.level >= 3) { ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.ellipse(x, y + r * 1.6, r * 0.55, r * 2.2, a, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.beginPath(); ctx.ellipse(x, y, r * 0.75, r * 1.7, a, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(x, y, r * 0.35, r * 1.1, a, 0, 7); ctx.fill();
   }
   ctx.shadowColor = "#ff3b3b";
   for (const s of game.shots) {                                    // tirs ennemis : boules rouges
@@ -587,6 +635,13 @@ function drawGame(t) {
       ctx.lineTo(x + Math.cos(a + 2.3) * r * 0.7, y + Math.sin(a + 2.3) * r * 0.7);
       ctx.lineTo(x + Math.cos(a + 4.1) * r * 0.9, y + Math.sin(a + 4.1) * r * 0.9); ctx.closePath(); ctx.fill();
       ctx.fillStyle = "#ffe0b0"; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 7); ctx.fill();
+      ctx.shadowColor = "#ff3b3b"; continue;
+    }
+    if (s.heavy) {                                                 // obus lourd d'un ennemi coriace : violet, avec un anneau
+      const x = X(s.x), y = Y(s.y), r = s.r * S * 1.2;
+      ctx.shadowColor = HEAVY_SHOT; ctx.fillStyle = HEAVY_SHOT; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.fillStyle = "#f3dcff"; ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0, 7); ctx.fill();
+      ctx.strokeStyle = "rgba(226,182,255,.8)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r * 1.45, t * 6, t * 6 + 4); ctx.stroke();
       ctx.shadowColor = "#ff3b3b"; continue;
     }
     ctx.fillStyle = "#ff3b3b"; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * S * 1.2, 0, 7); ctx.fill();
