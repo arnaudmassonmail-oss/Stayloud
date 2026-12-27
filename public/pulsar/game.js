@@ -34,7 +34,7 @@ export const bombGap = level => Math.max(2.8, 9 - 0.7 * (level - 1));        // 
 export const bubbleRadius = g => g.bubble > 0 ? BUBBLE_R_MIN + (BUBBLE_R_MAX - BUBBLE_R_MIN) * g.bubble / BUBBLE_TIME : 0;
 export const DAMAGE = { shot: 10, debris: 8, bomb: 25, ram: 20, ramTank: 35, ramBoss: 35 };
 // Débris d'un ennemi qui touche le bas : nombre de morceaux (une forteresse en lâche bien plus) et vitesse.
-export const debrisCount = (type, level) => (type === "tank" ? 14 : 6) + Math.min(4, Math.floor((level - 1) / 2));
+export const debrisCount = (type, level) => (type === "tank" ? 14 : type === "armored" ? 10 : 6) + Math.min(4, Math.floor((level - 1) / 2));
 export const DEBRIS_SPEED = [28, 48];
 export const INVINCIBLE = 0.45;           // après un coup, pour ne pas tout perdre d'un seul paquet de tirs
 
@@ -56,7 +56,7 @@ export function weapon(level) {
   const streams = L < 3 ? 1 : L < 6 ? 2 : 3;
   return {
     streams, rate: FIRE_RATE, speed: 175, spread: 0, gap: 4,
-    r: Math.min(6, 1.6 + 0.4 * (L - 1)),
+    r: Math.min(7, 1.8 + 0.5 * (L - 1)),
     dmg: 1.4 * (1 + 0.45 * (L - 1)),
     name: ["Rayon simple", "Rayon simple", "Rayon double", "Rayon double", "Rayon double", "Rayon triple"][Math.min(5, L - 1)],
   };
@@ -70,9 +70,16 @@ export function spreadWeapon(level) {
     rate: Math.min(16, 5 + 1.2 * (L - 1)),
     speed: Math.min(250, 150 + 9 * (L - 1)),
     spread: Math.min(1.5, 1.1 + 0.05 * (L - 1)), gap: 1.2,
-    r: 1.4, dmg: 1 * (1 + 0.15 * (L - 1)),
+    r: Math.min(3, 1.4 + 0.16 * (L - 1)), dmg: 1 * (1 + 0.15 * (L - 1)),
   };
 }
+// Couleur de nos tirs : elle change à chaque niveau (puis le cycle recommence), une palette par tir.
+// Jamais de rouge ni de violet : ce sont les couleurs des tirs ennemis (rouge) et des ennemis coriaces (violet).
+export const SHOT_COLORS = {
+  focus:  ["#4cf2ff", "#5dff8f", "#ffe03f", "#3d8bff", "#ffffff", "#7dffea", "#c6ff3d", "#8fd0ff"],
+  spread: ["#ffc46b", "#ffe03f", "#b6ff4a", "#4cf2ff", "#a8c8ff", "#7dffea", "#fff1b0", "#d4ff8a"],
+};
+export const shotColor = (level, mode = "focus") => { const c = SHOT_COLORS[mode] || SHOT_COLORS.focus; return c[(Math.max(1, level) - 1) % c.length]; };
 export const MODES = ["focus", "spread"];
 export const currentWeapon = g => g.mode === "spread" ? spreadWeapon(g.level) : weapon(g.level);
 
@@ -90,9 +97,19 @@ export const TYPES = {
   shooter: { r: 5,   hp: 3,   pts: 30, from: 3, cd: 1.7, pattern: "spread" },
   tank:    { r: 8.5, hp: 11,  pts: 70, from: 4, cd: 2.4, pattern: "ring" },
   ground:  { r: 5.5, hp: 4,   pts: 40, from: 1, cd: 2.4, pattern: "ground", onGround: true },   // unités au sol, dans le ciel seulement
+  armored: { r: 6,   hp: 0,   pts: 60, from: 1, cd: 2.1, pattern: "heavy", special: true },    // blindés de l'espace (vie : voir armoredHp)
 };
 
-export const AIR_TYPES = Object.keys(TYPES).filter(k => !TYPES[k].onGround);   // ennemis volants
+export const AIR_TYPES = Object.keys(TYPES).filter(k => !TYPES[k].onGround && !TYPES[k].special);   // ennemis des vagues
+
+// ---------- Blindés (thème espace) ----------
+// Plus durs à battre : il faut les toucher 5 fois avec le tir concentré (davantage avec l'éventail), quel que soit
+// le niveau. Ils tirent des paires d'obus violets, plus gros : les ennemis coriaces (blindés et forteresses) ont
+// des tirs d'une autre couleur que les autres.
+export const ARMOR_HITS = 5;
+export const armoredHp = level => weapon(level).dmg * (ARMOR_HITS - 0.5);
+export const armorGap = level => Math.max(2.2, 7 - 0.5 * (level - 1));          // secondes entre deux blindés
+export const isHeavy = type => type === "tank" || type === "armored";
 
 // ---------- Unités au sol (thème ciel) ----------
 // Elles avancent avec le paysage et tirent des obus vers l'avion : bateaux sur la mer, chars dans le désert,
@@ -140,9 +157,9 @@ export function bossPatterns(level) {
 
 export function createGame(seed = Date.now(), h = 160, theme = "space") {
   return {
-    seed, rand: rng(seed), bombRand: rng(seed ^ 0x5bd1e995), groundRand: rng(seed ^ 0x27d4eb2f), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
+    seed, rand: rng(seed), bombRand: rng(seed ^ 0x5bd1e995), armorRand: rng(seed ^ 0x165667b1), groundRand: rng(seed ^ 0x27d4eb2f), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
     energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
-    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0, bombs: [], bombCool: 6, bombHits: 0, groundCool: 3,
+    phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0, bombs: [], bombCool: 6, bombHits: 0, groundCool: 3, armorCool: 5,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
 }
@@ -242,6 +259,19 @@ export function spawn(g) {
   else addEnemy(g, type, x, -8, { vy: 26 + 2.2 * L + r() * 8 });
 }
 
+export function spawnArmored(g) {
+  const r = g.armorRand, hp = armoredHp(g.level), x = 12 + r() * (WORLD_W - 24);
+  const e = { id: ++g.id, type: "armored", x, y: -10, x0: x, r: TYPES.armored.r, hp, max: hp, age: 0, cool: 1 + r(), flash: 0,
+    vy: 16 + g.level, stopAt: 18 + r() * g.h * 0.25, phase: r() * 6.28 };
+  g.enemies.push(e);
+  return e;
+}
+export function heavyFire(g, e) {                                  // paire d'obus lourds, visés
+  const v = shotSpeed(g.level) * 0.9, aim = Math.atan2(g.y - e.y, g.x - e.x);
+  for (const d of [-0.12, 0.12]) enemyShot(g, e, aim + d, v, 2.3);
+  g.events.push({ type: "enemy-shot", kind: e.type });
+}
+
 export function spawnGround(g, unit = GROUND_UNITS[terrain(g.level)]) {
   const r = g.groundRand, st = GROUND_STATS[unit], k = toughness(g.level), hp = TYPES.ground.hp * st.hp * k;
   const x = 10 + r() * (WORLD_W - 20);
@@ -273,7 +303,9 @@ function fire(g) {
 }
 
 function enemyShot(g, e, angle, speed, r = 1.7) {
-  g.shots.push({ x: e.x, y: e.y + e.r * 0.6, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r });
+  const s = { x: e.x, y: e.y + e.r * 0.6, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r };
+  if (isHeavy(e.type)) s.heavy = true;                             // tirs des ennemis coriaces : d'une autre couleur
+  g.shots.push(s);
 }
 
 // Chaque type d'ennemi tire à sa façon.
@@ -323,7 +355,7 @@ function bombBlast(g, b) {
   const hit = near(b, g, b.r) && g.alive;
   g.events.push({ type: "bomb", x: b.x, y: b.y, r: b.r, hit });
   // les ennemis pris dans l'explosion sont détruits (pas les forteresses)
-  for (const e of g.enemies) if (!e.dead && e.type !== "tank" && near(e, b, b.r + e.r * 0.5)) {
+  for (const e of g.enemies) if (!e.dead && !isHeavy(e.type) && near(e, b, b.r + e.r * 0.5)) {
     e.dead = true; g.kills++; g.score += TYPES[e.type].pts * g.level;
     g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r });
   }
@@ -367,6 +399,8 @@ export function step(g, dt) {
     while (g.spawnAcc >= 1) { g.spawnAcc--; spawn(g); }
   }
   if (g.boss) updateBoss(g, dt);
+  // Blindés : dans l'espace, pendant la vague.
+  if (g.theme === "space" && g.phase === "wave") { g.armorCool -= dt; if (g.armorCool <= 0) { spawnArmored(g); g.armorCool = armorGap(g.level) * (0.75 + 0.5 * g.armorRand()); } }
   // Unités au sol : dans le ciel, pendant la vague.
   if (g.theme === "sky" && g.phase === "wave") { g.groundCool -= dt; if (g.groundCool <= 0) { spawnGround(g); g.groundCool = groundGap(g.level) * (0.75 + 0.5 * g.groundRand()); } }
   // Bombes : pendant la vague et le combat, pas pendant le répit.
@@ -394,6 +428,13 @@ export function step(g, dt) {
       e.aim = Math.atan2(g.y - e.y, g.x - e.x);                    // le canon suit l'avion
       e.cool -= dt * boost;
       if (e.cool <= 0) { e.cool += GROUND_STATS[e.unit].cd * TYPES.ground.cd * (0.8 + 0.4 * g.groundRand()); if (e.y > 4 && e.y < g.y - 20) groundFire(g, e); }
+      continue;
+    }
+    if (e.type === "armored") {                                    // descend, s'installe en se balançant, puis repart
+      if (e.age < 8) e.y = Math.min(e.stopAt, e.y + e.vy * dt); else e.y += e.vy * dt;
+      e.x = Math.max(8, Math.min(WORLD_W - 8, e.x0 + 10 * Math.sin(e.age * 0.9 + e.phase)));
+      e.cool -= dt * boost;
+      if (e.cool <= 0) { e.cool += TYPES.armored.cd * (0.8 + 0.4 * g.armorRand()); if (e.y > 2 && e.y < g.y - 25) heavyFire(g, e); }
       continue;
     }
     if (e.type === "zigzag") { e.y += e.vy * dt; e.x = e.x0 + 17 * Math.sin(e.age * 2.4 + e.phase); }
@@ -435,14 +476,14 @@ export function step(g, dt) {
   if (g.bubble > 0) {
     const R = bubbleRadius(g);
     for (const s of g.shots) if (!s.dead && near(s, g, R + s.r)) { s.dead = true; g.parried++; g.events.push({ type: "parry", x: s.x, y: s.y, bubble: true }); }
-    for (const e of g.enemies) if (!e.dead && e.type !== "tank" && e.type !== "ground" && near(e, g, R + e.r)) {
+    for (const e of g.enemies) if (!e.dead && !isHeavy(e.type) && e.type !== "ground" && near(e, g, R + e.r)) {
       e.dead = true; g.kills++; g.score += TYPES[e.type].pts * g.level;
       g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r });
     }
   }
   // Collisions avec les ennemis : l'ennemi explose (sauf la forteresse), on perd de l'énergie.
   if (g.bubble <= 0) for (const e of g.enemies) if (!e.dead && e.type !== "ground" && near(e, g, e.r + SHIP_R * 0.8)) {
-    const tank = e.type === "tank";
+    const tank = isHeavy(e.type);
     if (hurt(g, tank ? DAMAGE.ramTank : DAMAGE.ram, e.x, e.y) && !tank) { e.dead = true; g.events.push({ type: "kill", x: e.x, y: e.y, kind: e.type, r: e.r, rammed: true }); }
     if (!g.alive) break;
   }
