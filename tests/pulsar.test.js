@@ -1,6 +1,6 @@
 // PULSAR : la logique du jeu de tir spatial (public/pulsar/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES, AIR_TYPES, GROUND_UNITS, GROUND_STATS, spawnGround, groundGap, groundSpeed, spawnArmored, armoredHp, ARMOR_HITS, shotColor, SHOT_COLORS } from "../public/pulsar/game.js";
+import { createGame, step, move, setMode, terrain, scenery, spaceScene, SPACE_SCENES, SKY_BOSSES, BOSS_NAMES, toggleMode, spreadWeapon, escape, debrisCount, maybeDropPickup, bubbleRadius, BUBBLE_TIME, BUBBLE_R_MAX, BUBBLE_R_MIN, PICKUP_GAP, dropBomb, bombGap, bombFuse, bombRadius, weapon, spawnRate, toughness, fireBoost, spawn, enemyFire, bossHp, bossPatterns, LEVEL_TIME, REST_TIME, MAX_ENERGY, DAMAGE, WORLD_W, TYPES, AIR_TYPES, GROUND_UNITS, GROUND_STATS, spawnGround, groundGap, groundSpeed, spawnArmored, armoredHp, ARMOR_HITS, shotColor, SHOT_COLORS, SHOT_HITS } from "../public/pulsar/game.js";
 
 const DT = 1 / 60;
 
@@ -457,4 +457,27 @@ test("pulsar: our shots grow and change colour with every level", () => {
   }
   assert.equal(new Set(SHOT_COLORS.focus).size, SHOT_COLORS.focus.length, "all colours differ");
   assert.equal(shotColor(SHOT_COLORS.focus.length + 1), shotColor(1), "then the cycle starts again");
+});
+
+test("pulsar: our shots destroy enemy shots, which take 2 hits", () => {
+  assert.equal(SHOT_HITS, 2);
+  const setup = () => { const g = createGame(16); g.spawnAcc = -1e9; g.armorCool = 1e9; g.bombCool = 1e9; g.fireAcc = -1e9; g.energy = 1e9; return g; };
+  // un tir ennemi qui descend, et nos tirs qui montent droit dessus, très vite (on vérifie qu'ils ne passent pas à travers)
+  const shell = g => { const s = { x: 50, y: 60, vx: 0, vy: 60, r: 1.7 }; g.shots.push(s); return s; };
+  const bullet = (g, kind, y) => { const b = { kind, x: 50, y, vx: 0, vy: -250, r: 1.4, dmg: 1 }; g.bullets.push(b); return b; };
+  // éventail : chaque petit tir s'arrête à la touche ; il en faut 2
+  let g = setup(), s = shell(g); const b1 = bullet(g, "spread", 66);
+  step(g, DT); assert.ok(!s.dead && s.hits === 1 && !g.bullets.includes(b1), "first hit: the enemy shot holds, our shot is spent");
+  bullet(g, "spread", s.y + 6); step(g, DT);
+  assert.ok(!g.shots.includes(s) && g.shotDowns === 1, "second hit destroys it");
+  // concentré : il traverse, mais ne touche qu'une fois le même tir ennemi
+  g = setup(); s = shell(g); const f = bullet(g, "focus", 66);
+  for (let i = 0; i < 10; i++) step(g, DT);
+  assert.ok(!s.dead && s.hits === 1, "one focused shot = one hit, even passing through");
+  assert.ok(f.y < s.y, "the focused shot went on");
+  bullet(g, "focus", s.y + 6); step(g, DT);
+  assert.ok(!g.shots.includes(s));
+  // un tir ennemi touché une seule fois fait toujours mal
+  g = setup(); s = shell(g); s.hits = 1; s.x = g.x; s.y = g.y - 1; s.vy = 0; g.inv = 0; const e0 = g.energy;
+  step(g, DT); assert.ok(g.energy < e0);
 });
