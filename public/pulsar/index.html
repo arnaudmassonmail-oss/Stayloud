@@ -302,7 +302,7 @@ function gameOver() {
     $("endScore").textContent = s.toLocaleString("fr-FR");
     $("endRec").textContent = rec && s > 0 ? "★ Nouveau record ★" : "";
     const m = Math.floor(game.t / 60), sec = String(Math.floor(game.t % 60)).padStart(2, "0");
-    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.theme === "sky" ? (game.bossesBeaten > 1 ? "cibles" : "cible") : (game.bossesBeaten > 1 ? "monstres" : "monstre")}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.escaped}</b>${game.escaped > 1 ? "ratés" : "raté"}</div><div><b>${m}:${sec}</b>temps</div>`;
+    $("endStats").innerHTML = `<div><b>${game.level}</b>niveau</div><div><b>${game.bossesBeaten}</b>${game.theme === "sky" ? (game.bossesBeaten > 1 ? "cibles" : "cible") : (game.bossesBeaten > 1 ? "monstres" : "monstre")}</div><div><b>${game.kills}</b>ennemis</div><div><b>${game.escaped}</b>${game.escaped > 1 ? "ratés" : "raté"}</div><div><b>${game.shotDowns}</b>${game.shotDowns > 1 ? "tirs détruits" : "tir détruit"}</div><div><b>${m}:${sec}</b>temps</div>`;
     $("endInfo").textContent = rec ? (best ? "Ancien record : " + best.toLocaleString("fr-FR") : "") : "Record : " + best.toLocaleString("fr-FR");
     $("shareBtn").hidden = !navigator.share;
   }, 1100);
@@ -365,7 +365,7 @@ function burst(x, y, colors, n, speed, life, size = 2.5) {
 }
 function handle(events) {
   COLORS = game.theme === "sky" ? SKY_COLORS : SPACE_COLORS;
-  let shotSound = false, parrySound = false, kills = 0;
+  let shotSound = false, parrySound = false, kills = 0, shotDown = false;
   for (const e of events) {
     if (e.type === "kill") {
       const big = e.kind === "tank", gnd = e.kind === "ground" || e.kind === "armored";   // unité au sol, blindé : explosion moyenne
@@ -407,6 +407,12 @@ function handle(events) {
       parts.push({ x: X(e.x), y: Y(e.y), vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60, life: 0.25, max: 0.25, color: "#b9ffd0", r: 3.5 });
       parrySound = true;
     } else if (e.type === "hit") { if (Math.random() < 0.4) parts.push({ x: X(e.x), y: Y(e.y), vx: 0, vy: -20, life: 0.12, max: 0.12, color: "#fff", r: 3 }); }
+    else if (e.type === "shot-hit") parts.push({ x: X(e.x), y: Y(e.y), vx: 0, vy: -30, life: 0.12, max: 0.12, color: "#ffffff", r: 2.5 });
+    else if (e.type === "shot-down") {                             // tir ennemi détruit : petites étincelles
+      const c = e.heavy ? "#e2b6ff" : "#ffb0b0";
+      for (let k = 0; k < 6; k++) { const a = Math.random() * 6.283, v = 50 + Math.random() * 70; parts.push({ x: X(e.x), y: Y(e.y), vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.25, max: 0.25, color: k % 2 ? c : "#ffffff", r: 2 }); }
+      shotDown = true;
+    }
     else if (e.type === "enemy-shot") { shotSound = true; if (e.kind === "ground") beep(130, 0.12, "triangle", 0.06, -70); }   // coup de canon sourd
     else if (e.type === "hurt") {
       shake = 0.6; redFlash = 0.35; noise(0.4, 0.3, 500); beep(220, 0.3, "sawtooth", 0.08, -150);
@@ -437,6 +443,7 @@ function handle(events) {
   }
   if (kills) explode(Math.min(3, kills), game.theme);              // les ennemis abattus au même moment : une explosion plus forte
   if (parrySound) beep(1500, 0.04, "sine", 0.03, 300);
+  if (shotDown && Math.random() < 0.6) beep(1900, 0.035, "triangle", 0.025, -600);   // petit « tic » : un seul par image
   if (shotSound && Math.random() < 0.5) beep(500, 0.1, "square", 0.02, -250);
 }
 
@@ -636,6 +643,13 @@ function drawGame(t) {
       ctx.lineTo(x + Math.cos(a + 4.1) * r * 0.9, y + Math.sin(a + 4.1) * r * 0.9); ctx.closePath(); ctx.fill();
       ctx.fillStyle = "#ffe0b0"; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 7); ctx.fill();
       ctx.shadowColor = "#ff3b3b"; continue;
+    }
+    if (s.hits) {                                                  // touché une fois : plus pâle, entouré de blanc, fissuré
+      const x = X(s.x), y = Y(s.y), r = s.r * S * 1.2;
+      ctx.globalAlpha = 0.6; ctx.fillStyle = s.heavy ? HEAVY_SHOT : "#ff3b3b"; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - r * 0.6, y - r * 0.5); ctx.lineTo(x + r * 0.1, y + r * 0.1); ctx.lineTo(x - r * 0.1, y + r * 0.6); ctx.stroke();
+      continue;
     }
     if (s.heavy) {                                                 // obus lourd d'un ennemi coriace : violet, avec un anneau
       const x = X(s.x), y = Y(s.y), r = s.r * S * 1.2;

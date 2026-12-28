@@ -27,6 +27,8 @@ export const BUBBLE_TIME = 6, BUBBLE_R_MAX = 10, BUBBLE_R_MIN = 5, BUBBLE_WARN =
 export const PICKUP_GAP = 12;             // au moins 12 s entre deux objets
 export const PICKUP_CHANCE = { enemy: 0.05, boss: 0.3 };
 export const PICKUP_R = 2.6;
+// Nos tirs détruisent aussi les tirs ennemis : il faut toucher 2 fois un tir ennemi pour le détruire.
+export const SHOT_HITS = 2;
 // Bombes : délai avant l'impact, rayon de l'explosion et fréquence, selon le niveau.
 export const bombFuse = level => Math.max(1.35, 2.5 - 0.11 * (level - 1));      // secondes pour se mettre à l'abri
 export const bombRadius = level => Math.min(19, 11 + 0.8 * (level - 1));
@@ -158,7 +160,7 @@ export function bossPatterns(level) {
 export function createGame(seed = Date.now(), h = 160, theme = "space") {
   return {
     seed, rand: rng(seed), bombRand: rng(seed ^ 0x5bd1e995), armorRand: rng(seed ^ 0x165667b1), groundRand: rng(seed ^ 0x27d4eb2f), h, theme: THEMES.includes(theme) ? theme : "space", t: 0, x: WORLD_W / 2, y: h - 16, tx: WORLD_W / 2, ty: h - 16,
-    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0,
+    energy: MAX_ENERGY, inv: 0, score: 0, kills: 0, level: 1, alive: true, bossesBeaten: 0, mode: "focus", parried: 0, shotDowns: 0,
     phase: "wave", phaseT: 0, boss: null, escaped: 0, bubble: 0, pickups: [], pickupCool: 6, bubbles: 0, bombs: [], bombCool: 6, bombHits: 0, groundCool: 3, armorCool: 5,
     bullets: [], enemies: [], shots: [], spawnAcc: 0.6, fireAcc: 0, id: 0, events: [],
   };
@@ -365,6 +367,15 @@ function bombBlast(g, b) {
   if (hurt(g, DAMAGE.bomb, g.x, g.y)) g.bombHits++;
 }
 
+// Le tir b et le tir s se sont-ils croisés pendant l'image (à moins de r) ? On suit leur mouvement relatif.
+function crossed(b, s, r, dt) {
+  const dx = (b.vx - s.vx) * dt, dy = (b.vy - s.vy) * dt;        // déplacement relatif pendant l'image
+  const ax = b.x - dx - s.x, ay = b.y - dy - s.y;                 // écart au début de l'image
+  const len = dx * dx + dy * dy, k = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 1;
+  const px = ax + dx * k, py = ay + dy * k;
+  return px * px + py * py < r * r;
+}
+
 const near = (a, b, r) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < r * r;
 
 export function step(g, dt) {
@@ -465,6 +476,18 @@ export function step(g, dt) {
     if (!b.dead && g.boss && near(b, g.boss, b.r + g.boss.r)) {
       b.dead = true; g.boss.hp -= b.dmg; g.boss.flash = 0.05;
       if (g.boss.hp <= 0) bossDown(g); else g.events.push({ type: "hit", x: b.x, y: b.y });
+    }
+    if (b.dead) continue;
+    // contre les tirs ennemis : on regarde tout le trajet de l'image, car les deux vont vite l'un vers l'autre
+    // Le tir concentré traverse les tirs ennemis (il les abîme au passage, une fois chacun) ; les petits tirs de
+    // l'éventail s'arrêtent à la première touche. Sinon la pluie de tirs d'un monstre absorberait tous nos tirs.
+    const pierce = b.kind === "focus";
+    for (const s of g.shots) {
+      if (s.dead || s.hitBy === b || Math.abs(b.y - s.y) > 14 || Math.abs(b.x - s.x) > 14 || !crossed(b, s, b.r + s.r, dt)) continue;   // tri rapide : trop loin
+      s.hitBy = b; s.hits = (s.hits || 0) + 1;
+      if (s.hits >= SHOT_HITS) { s.dead = true; g.shotDowns++; g.events.push({ type: "shot-down", x: s.x, y: s.y, heavy: !!s.heavy }); }
+      else g.events.push({ type: "shot-hit", x: s.x, y: s.y });
+      if (!pierce) { b.dead = true; break; }
     }
   }
   // Objet bouclier attrapé : la bulle repart pour toute sa durée.
