@@ -570,6 +570,11 @@ export async function d1ConcertVideos(ckey,viewerId){
   await ensureD1Schema();
   return (await query("SELECT v.id,v.user_id,u.username,v.r2_key,v.content_type,v.duration,v.created_at FROM concert_videos v JOIN users u ON u.id=v.user_id WHERE v.ckey=? AND v.status='ready' AND v.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE user_id=? UNION SELECT user_id FROM user_blocks WHERE blocked_id=?) ORDER BY v.created_at DESC LIMIT 60",[String(ckey),Number(viewerId),Number(viewerId)])).rows;
 }
+// Concerts with videos, most recent video first (Communauté › Vidéos de concerts).
+export async function d1ConcertVideoGroups(limit=40){
+  await ensureD1Schema();
+  return (await query("SELECT ckey,MAX(concert_date) AS concert_date,MAX(title) AS title,COUNT(*) AS n,MAX(created_at) AS last FROM concert_videos WHERE status='ready' GROUP BY ckey ORDER BY last DESC LIMIT ?",[Number(limit)||40])).rows;
+}
 export async function d1CountConcertVideos(ckeys){
   await ensureD1Schema();if(!ckeys.length)return {};
   const rows=(await query(`SELECT ckey,COUNT(*) AS n FROM concert_videos WHERE status='ready' AND ckey IN (${ckeys.map(()=>"?").join(",")}) GROUP BY ckey`,ckeys.map(String))).rows;
