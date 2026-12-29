@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import express from "express";
 import compression from "compression";
 import cron from "node-cron";
-import {d1ApiCacheGet,d1ApiCachePut,d1GetCacheValue,d1SetCacheValue,d1ListUserConcerts,d1SetUserConcert,d1DeleteUserConcert,d1FindUserByUsername,d1ListFriendships,d1RequestFriend,d1AcceptFriend,d1RemoveFriend,d1FriendsConcerts,d1GetFriendsSeen,d1SetFriendsSeen,d1ShareBand,d1SharesFor,d1SharesHistory,d1HideShare,d1CalendarToken,d1UserByCalendarToken,d1AlertSeenKeys,d1MarkAlertsSeen,d1BlockUser,d1UnblockUser,d1ListBlocks,d1BlockedBetween,d1DeleteAccount,d1AddCommunityConcert,d1CountRecentCommunity,d1MyCommunityConcerts,d1AllCommunityConcerts,d1ApprovedCommunityConcerts,d1CountPendingCommunity,d1SetCommunityStatus,d1DeleteCommunityConcert,d1FirstUserId,d1AddSupportMessage,d1CountRecentSupport,d1MySupportMessages,d1MarkRepliesSeen,d1AllSupportMessages,d1SupportCounts,d1MarkSupportRead,d1ReplySupport,d1DeleteSupport,d1UserConcertStatus,d1AddConcertVideo,d1GetConcertVideo,d1SetConcertVideoStatus,d1ConcertVideos,d1CountConcertVideos,d1CountUserVideosSince,d1ReportConcertVideo,d1DeleteConcertVideoRow,d1ExpiredConcertVideos,d1UserVideoKeys,d1AreFriends,d1SendMessage,d1ConversationMessages,d1MarkConversationRead,d1Conversations,d1UnreadMessages,d1CountSentSince,d1HideConversation,d1GetMessage} from "./d1.js";
+import {d1ApiCacheGet,d1ApiCachePut,d1GetCacheValue,d1SetCacheValue,d1ListUserConcerts,d1SetUserConcert,d1DeleteUserConcert,d1FindUserByUsername,d1ListFriendships,d1RequestFriend,d1AcceptFriend,d1RemoveFriend,d1FriendsConcerts,d1GetFriendsSeen,d1SetFriendsSeen,d1ShareBand,d1SharesFor,d1SharesHistory,d1HideShare,d1CalendarToken,d1UserByCalendarToken,d1AlertSeenKeys,d1MarkAlertsSeen,d1BlockUser,d1UnblockUser,d1ListBlocks,d1BlockedBetween,d1DeleteAccount,d1AddCommunityConcert,d1CountRecentCommunity,d1MyCommunityConcerts,d1AllCommunityConcerts,d1ApprovedCommunityConcerts,d1CountPendingCommunity,d1SetCommunityStatus,d1DeleteCommunityConcert,d1FirstUserId,d1AddSupportMessage,d1CountRecentSupport,d1MySupportMessages,d1MarkRepliesSeen,d1AllSupportMessages,d1SupportCounts,d1MarkSupportRead,d1ReplySupport,d1DeleteSupport,d1UserConcertStatus,d1AddConcertVideo,d1GetConcertVideo,d1SetConcertVideoStatus,d1ConcertVideos,d1ConcertVideoGroups,d1CountConcertVideos,d1CountUserVideosSince,d1ReportConcertVideo,d1DeleteConcertVideoRow,d1ExpiredConcertVideos,d1UserVideoKeys,d1AreFriends,d1SendMessage,d1ConversationMessages,d1MarkConversationRead,d1Conversations,d1UnreadMessages,d1CountSentSince,d1HideConversation,d1GetMessage} from "./d1.js";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {getArtists,getArtist,upsertArtist,updateArtist,deleteArtist,newsList,eventList,runStatus,mergeArtistEvents,upsertLocalUserMirror,deleteLocalUser,localUsers,localArtistsForUser,bandKey,importArtistNews,importArtistEvents,keepArtistAddedAt} from "./db.js";
@@ -15,6 +15,7 @@ import {findTickets,ticketmasterConfigured,bandActivity} from "./providers/ticke
 import {CLIP_ID,clipMeta,clipPageHTML} from "./clippage.js";
 import {MBID,bandPageHTML} from "./bandpage.js";
 import {albumPageHTML} from "./albumpage.js";
+import {videoPageHTML} from "./videopage.js";
 import {runConcertReminders,remindersEnabled,setRemindersEnabled,parisDay} from "./reminders.js";
 import {r2Config,presign,r2Head,r2Delete} from "./r2.js";
 import {ONBOARD_STYLES,onboardingSuggestions,resolveForOnboarding,cleanProfile} from "./onboarding.js";
@@ -243,7 +244,7 @@ app.post('/api/auth/reset-password',async(req,res)=>{
  }catch(e){res.status(400).json({error:e.message})}
 });
 
-app.get("/api/health",(_,res)=>res.json({ok:true,version:"7.54.0",mode:"manual-city-source-selection",d1:d1ConfigStatus()}));
+app.get("/api/health",(_,res)=>res.json({ok:true,version:"7.73.0",mode:"manual-city-source-selection",d1:d1ConfigStatus()}));
 app.get("/api/artists",requireAuth,(req,res)=>res.json({artists:getArtists(req.user.id)}));
 app.get("/api/artists/:id/profile",requireAuth,async(req,res)=>{try{
  const a=ownedArtist(req,req.params.id);if(!a)return res.status(404).json({error:"introuvable"});
@@ -454,15 +455,27 @@ app.get("/api/onboarding/styles",requireAuth,(req,res)=>res.json({styles:Object.
 app.get("/api/onboarding/resolve",requireAuth,async(req,res)=>{try{const name=String(req.query.name||"").trim().slice(0,120),from=String(req.query.from||"");if(!name)return res.status(400).json({error:"name requis"});res.json({artist:await resolveForOnboarding(name,from)})}catch(e){res.json({artist:null})}});
 // ---- Vidéos de concert (≤ 30 s), dans R2 ----
 // Posted by members who went ("J'y vais"), up to 1 month after the concert;
-// seen by those who went or were interested; deleted 1 month after the concert.
+// seen by every member and through a share link; deleted 1 month after the concert.
 const VIDEO_MAX_BYTES=60*1024*1024,VIDEO_MAX_SECONDS=30,VIDEO_DAYS=30,VIDEO_TYPES={"video/mp4":"mp4","video/quicktime":"mov","video/webm":"webm"};
 export function videoWindow(concertDay,today){const d=Date.parse(String(concertDay).slice(0,10)+"T12:00:00Z"),t=Date.parse(today+"T12:00:00Z");if(!Number.isFinite(d))return {open:false,daysLeft:0};const age=Math.round((t-d)/864e5);return {open:age>=0&&age<=VIDEO_DAYS,started:age>=0,daysLeft:Math.max(0,VIDEO_DAYS-age)}}
 async function videoAccess(userId,key){const st=await d1UserConcertStatus(userId,key);const day=String(st?.data?.date||"").slice(0,10);return {status:st?.status||null,data:st?.data||{},day,win:videoWindow(day,parisDay())}}
-app.get("/api/concert-videos",requireAuth,async(req,res)=>{try{const key=String(req.query.key||"").slice(0,200);const a=await videoAccess(req.user.id,key);
-  if(!["going","interested"].includes(a.status))return res.status(403).json({error:"Les vidéos sont réservées à ceux qui ont mis « J’y vais » ou « Intéressé » pour ce concert"});
+// Seen by every member (Communauté › Vidéos de concerts) and by anyone with
+// the share link /videos/<id>; posting stays for those who went.
+export const videoHash=k=>crypto.createHash("sha1").update(String(k)).digest("hex").slice(0,16);
+const titleCase=s=>String(s||"").replace(/(^|[\s'’-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+async function videoMeta(key,row){const m=(await d1ApiCacheGet(`cvmeta:${videoHash(key)}`).catch(()=>null))?.value||null;const parts=String(key).split("|");
+  return {artist:m?.artist||row?.title||"",venue:m?.venue||(parts.length===2?titleCase(parts[1]):""),city:m?.city||(parts.length===3?titleCase(parts[1]):""),date:String(m?.date||row?.concert_date||parts[0]||"").slice(0,10)}}
+async function saveVideoMeta(key,a){if(!a?.data)return;const d=a.data;const v={artist:String(d.artist||d.title||"").slice(0,120),venue:String(d.venue||"").slice(0,120),city:String(d.city||"").slice(0,80),date:a.day};
+  if(v.artist||v.venue)await d1ApiCachePut(`cvmeta:${videoHash(key)}`,v,Date.now()).catch(()=>{})}
+const videoItems=(rows,viewerId,admin)=>rows.map(v=>({id:Number(v.id),by:v.username,mine:Number(v.user_id)===Number(viewerId),canDelete:admin||Number(v.user_id)===Number(viewerId),duration:Number(v.duration)||0,at:v.created_at,url:presign("GET",v.r2_key,{expires:3600}),type:v.content_type}));
+app.get("/api/concert-videos",requireAuth,async(req,res)=>{try{const key=String(req.query.key||"").slice(0,200);if(!key)return res.status(400).json({error:"key requis"});const a=await videoAccess(req.user.id,key);
   const cfg=r2Config(),admin=await isAdmin(req.user).catch(()=>false);const rows=cfg?await d1ConcertVideos(key,req.user.id):[];
-  res.json({enabled:!!cfg,canPost:!!cfg&&a.status==="going"&&a.win.open,daysLeft:a.win.daysLeft,started:a.win.started,
-   items:rows.map(v=>({id:Number(v.id),by:v.username,mine:Number(v.user_id)===Number(req.user.id),canDelete:admin||Number(v.user_id)===Number(req.user.id),duration:Number(v.duration)||0,at:v.created_at,url:presign("GET",v.r2_key,{expires:3600}),type:v.content_type}))})}catch(e){res.status(502).json({error:e.message})}});
+  if(rows.length&&a.status)await saveVideoMeta(key,a);
+  res.json({enabled:!!cfg,canPost:!!cfg&&a.status==="going"&&a.win.open,status:a.status,daysLeft:a.status?a.win.daysLeft:null,started:a.win.started,share:`/videos/${videoHash(key)}`,
+   items:videoItems(rows,req.user.id,admin)})}catch(e){res.status(502).json({error:e.message})}});
+app.get("/api/concert-videos/recent",requireAuth,async(req,res)=>{try{if(!r2Config())return res.json({enabled:false,items:[]});const rows=await d1ConcertVideoGroups(30);
+  const items=await Promise.all(rows.map(async r=>({key:r.ckey,share:`/videos/${videoHash(r.ckey)}`,n:Number(r.n)||0,last:r.last,...await videoMeta(r.ckey,r)})));
+  res.json({enabled:true,items})}catch(e){res.status(502).json({error:e.message})}});
 app.post("/api/concert-videos/counts",requireAuth,async(req,res)=>{try{const keys=(Array.isArray(req.body?.keys)?req.body.keys:[]).map(k=>String(k).slice(0,200)).slice(0,100);res.json({counts:r2Config()?await d1CountConcertVideos(keys):{}})}catch(e){res.status(502).json({error:e.message})}});
 app.post("/api/concert-videos",requireAuth,async(req,res)=>{try{if(!r2Config())return res.status(503).json({error:"Les vidéos ne sont pas encore activées"});
   const key=String(req.body?.key||"").slice(0,200),type=String(req.body?.contentType||"").toLowerCase().split(";")[0].trim(),size=Number(req.body?.size)||0,duration=Number(req.body?.duration)||0;
@@ -473,7 +486,7 @@ app.post("/api/concert-videos",requireAuth,async(req,res)=>{try{if(!r2Config())r
   if(!a.win.started)return res.status(400).json({error:"Le concert n’a pas encore eu lieu"});if(!a.win.open)return res.status(400).json({error:"Plus d’un mois après le concert : il n’est plus possible de poster"});
   if(await d1CountUserVideosSince(req.user.id,new Date(Date.now()-864e5).toISOString())>=10)return res.status(429).json({error:"10 vidéos par jour maximum"});
   const r2Key=`videos/${crypto.createHash("sha1").update(key).digest("hex").slice(0,16)}/${req.user.id}-${crypto.randomBytes(8).toString("hex")}.${VIDEO_TYPES[type]}`;
-  const id=await d1AddConcertVideo({userId:req.user.id,ckey:key,date:a.day,title:String(a.data?.artist||a.data?.title||"").slice(0,120),r2Key,contentType:type,size,duration});
+  await saveVideoMeta(key,a);const id=await d1AddConcertVideo({userId:req.user.id,ckey:key,date:a.day,title:String(a.data?.artist||a.data?.title||"").slice(0,120),r2Key,contentType:type,size,duration});
   res.status(201).json({id,uploadUrl:presign("PUT",r2Key,{expires:900,headers:{"content-type":type}}),contentType:type})}catch(e){res.status(502).json({error:e.message})}});
 app.post("/api/concert-videos/:id/done",requireAuth,async(req,res)=>{try{const v=await d1GetConcertVideo(req.params.id);if(!v||Number(v.user_id)!==Number(req.user.id))return res.status(404).json({error:"Vidéo introuvable"});
   const h=await r2Head(v.r2_key).catch(()=>null);if(!h||h.size>VIDEO_MAX_BYTES){await r2Delete(v.r2_key).catch(()=>{});await d1DeleteConcertVideoRow(v.id);return res.status(400).json({error:"L’envoi de la vidéo n’a pas abouti, réessaie"})}
@@ -482,8 +495,7 @@ app.delete("/api/concert-videos/:id",requireAuth,async(req,res)=>{try{const v=aw
   if(Number(v.user_id)!==Number(req.user.id)&&!(await isAdmin(req.user)))return res.status(403).json({error:"Tu ne peux supprimer que tes vidéos"});
   await r2Delete(v.r2_key).catch(()=>{});await d1DeleteConcertVideoRow(v.id);res.status(204).end()}catch(e){res.status(502).json({error:e.message})}});
 app.post("/api/concert-videos/:id/report",requireAuth,async(req,res)=>{try{const v=await d1GetConcertVideo(req.params.id);if(!v)return res.status(404).json({error:"Vidéo introuvable"});
-  const a=await videoAccess(req.user.id,v.ckey);if(!["going","interested"].includes(a.status))return res.status(403).json({error:"Non autorisé"});
-  await d1ReportConcertVideo(v.id);await adminMessage("Vidéo signalée",`${req.user.username} signale la vidéo n°${v.id} (${v.title||"concert"} du ${v.concert_date}). Motif : ${String(req.body?.reason||"").slice(0,300)||"non précisé"}.\nPour la supprimer : ouvre ce concert dans l’appli (Agenda), vidéos, bouton Supprimer.`).catch(()=>{});
+  await d1ReportConcertVideo(v.id);await adminMessage("Vidéo signalée",`${req.user.username} signale la vidéo n°${v.id} (${v.title||"concert"} du ${v.concert_date}). Motif : ${String(req.body?.reason||"").slice(0,300)||"non précisé"}.\nPour la supprimer : Communauté › Vidéos de concerts, ouvre ce concert, bouton Supprimer.`).catch(()=>{});
   res.json({ok:true})}catch(e){res.status(502).json({error:e.message})}});
 export async function purgeConcertVideos(){if(!d1Enabled||!r2Config())return 0;const before=new Date(Date.parse(parisDay()+"T12:00:00Z")-VIDEO_DAYS*864e5).toISOString().slice(0,10);
   const rows=await d1ExpiredConcertVideos(before,new Date(Date.now()-864e5).toISOString());let n=0;for(const v of rows){if(await r2Delete(v.r2_key).catch(()=>false)){await d1DeleteConcertVideoRow(v.id);n++}}return n}
@@ -739,6 +751,10 @@ app.get(["/groupe","/groupe/:mbid"],async(req,res)=>{const mbid=String(req.param
   const activity=p.name?await within(bandActivity(p.name),3000):null;
   const proto=String(req.headers["x-forwarded-proto"]||req.protocol||"https").split(",")[0];
   res.set("Cache-Control","public, max-age=1800");res.type("html").send(bandPageHTML(p,{activity,base:`${proto}://${req.get("host")}`,path:req.originalUrl}))});
+app.get("/videos/:h",async(req,res)=>{const h=String(req.params.h||"");if(!/^[0-9a-f]{16}$/.test(h)||!r2Config())return res.redirect(302,"/");
+  try{const g=(await d1ConcertVideoGroups(500)).find(r=>videoHash(r.ckey)===h);const proto=String(req.headers["x-forwarded-proto"]||req.protocol||"https").split(",")[0];
+   const meta=g?await videoMeta(g.ckey,g):{};const items=g?videoItems(await d1ConcertVideos(g.ckey,0),0,false):[];
+   res.set("Cache-Control","public, max-age=600");res.type("html").send(videoPageHTML(meta,items,{base:`${proto}://${req.get("host")}`,path:`/videos/${h}`}))}catch(e){res.redirect(302,"/")}});
 app.get("/clip/:id",async(req,res)=>{const id=String(req.params.id||"");if(!CLIP_ID.test(id))return res.redirect(302,"/");
   const meta=await clipMeta(id);const proto=String(req.headers["x-forwarded-proto"]||req.protocol||"https").split(",")[0];
   res.set("Cache-Control","public, max-age=3600");res.type("html").send(clipPageHTML(id,meta||{},`${proto}://${req.get("host")}`))});
