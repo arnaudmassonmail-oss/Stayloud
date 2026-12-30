@@ -1,6 +1,6 @@
 // GRIBOUILLES : les règles du jeu (public/gribouilles/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
-import { createGame, step, autopilot, addGate, attack, hitBoss, team, foeKind, bossHp, attackGap, START, WAVE, TEAMS, FIRE, BOLT, ARMOR } from "../public/gribouilles/game.js";
+import { createGame, step, autopilot, addGate, attack, hitBoss, team, foeKind, bossHp, ease, helpFor, attackGap, START, WAVE, TEAMS, FIRE, BOLT, ARMOR } from "../public/gribouilles/game.js";
 
 const DT = 1 / 60, DIR = new URL("../public/gribouilles/", import.meta.url);
 const play = (seed, aim, max = 300, level = 1) => { const g = createGame(seed, level); while (!g.over && g.t < max) { step(g, DT, aim(g)); g.events.length = 0; } return g; };
@@ -13,7 +13,7 @@ test("gribouilles: same seed, same game", () => {
 test("gribouilles: staying on one side loses, switching sides reaches the monsters", () => {
   for (let s = 1; s <= 4; s++) {
     assert.ok(play(s, () => .5, 60).over, "always right: the horde wins");
-    assert.equal(play(s, g => -.5 + .4 * Math.sin(g.t * 2), 90).bosses, 0, "always left: too few heroes for the monster");
+    assert.equal(play(s, g => -.5 + .4 * Math.sin(g.t * 2), 350).over, true, "always left: too few heroes in the end");
   }
   const runs = [1, 2, 3, 4, 5, 6].map(s => play(s, autopilot));
   assert.ok(runs.filter(g => g.bosses >= 2).length >= 5, "the autopilot beats at least 2 monsters: " + runs.map(g => g.bosses));
@@ -36,7 +36,7 @@ test("gribouilles: each team has its own colour, monster and attack, then teams 
 test("gribouilles: every attack hurts whoever stays and misses whoever dodges", () => {
   for (const level of [1, 2, 3]) {
     const run = dodge => { let lost = 0; for (let k = 0; k < 8; k++) { const g = arena(level); g.x = -.4 + k * .1; g.rand = createGame(k, level).rand; const x0 = g.x; attack(g); for (let i = 0; i < 60 * 5 && !g.over; i++) step(g, DT, dodge ? autopilot({ ...g, boss: null }) : x0); lost += 60 - g.n; } return lost; };
-    const stay = run(false), move = run(true); assert.ok(stay > 40, `level ${level}: staying costs ${stay}`); assert.ok(move < stay * .35, `level ${level}: dodging costs ${move} against ${stay}`);
+    const stay = run(false), move = run(true); assert.ok(stay > 15, `level ${level}: staying costs ${stay}`); assert.ok(move < stay * .35, `level ${level}: dodging costs ${move} against ${stay}`);
   }
   assert.ok(FIRE.fuse > 1 && BOLT.fuse > .7, "time to react");
 });
@@ -50,4 +50,23 @@ test("gribouilles: levels get harder and one can restart at a level", () => {
 });
 test("gribouilles: the offline copy lists files that exist", () => {
   const list = fs.readFileSync(new URL("sw.js", DIR), "utf8").match(/FILES = \[(.*)\]/)[1].match(/\.\/[^']+/g); assert.ok(list.length > 12); for (const f of list) assert.ok(fs.existsSync(new URL(f, DIR)), f);
+});
+test("gribouilles: the monsters bear the names the children chose, in the game and in the menu", () => {
+  const html = fs.readFileSync(new URL("index.html", DIR), "utf8");
+  assert.deepEqual(TEAMS.map(t => t.name), ["Glue Glue", "Yoyo", "Crabo"]); for (const t of TEAMS) assert.ok(html.includes(`<figcaption>${t.name}</figcaption>`), t.name);
+});
+test("gribouilles: a clumsy player (slow, badly aimed, rarely dodging) beats the first three monsters", () => {
+  for (const level of [1, 2, 3]) {
+    let wins = 0;
+    for (let s = 1; s <= 10; s++) {
+      const g = createGame(s, level), r = createGame(s + 99).rand; let next = 0, now = 0, then = 0;
+      while (!g.over && g.lv === level && g.t < 150) { if (g.t >= next) { next = g.t + .7; now = then; then = autopilot(g, r() < .2) + (r() - .5) * .56; } step(g, 1 / 30, now); g.events.length = 0; }
+      if (g.lv > level) wins++;
+    }
+    assert.ok(wins >= 8, `level ${level}: ${wins} wins out of 10`);
+  }
+});
+test("gribouilles: failing a level gives more heroes at the next try", () => {
+  assert.deepEqual([0, 1, 3, 9].map(helpFor), [0, 10, 30, 40]); assert.equal(createGame(1, 2, helpFor(2)).n, createGame(1, 2).n + 20);
+  for (let l = 1; l < 12; l++) assert.ok(ease(l + 1) >= ease(l)); assert.equal(ease(11), 1);
 });
