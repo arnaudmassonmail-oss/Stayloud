@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Gribouilles</title>
-<meta name="claude:search" content="Jeu d'arcade à un doigt dont les personnages sont de vrais dessins d'enfants au feutre : une troupe de héros à l'épée qui lance des éclairs, trois hordes colorées et trois monstres à battre. On repousse la horde à gauche, on gagne des héros à droite.">
+<meta name="claude:search" content="Jeu d'arcade à un doigt dont les personnages sont de vrais dessins d'enfants au feutre : une troupe de héros à l'épée qui lance des éclairs, quatre hordes colorées et quatre monstres à battre. On repousse la horde à gauche, on gagne des héros à droite.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="description" content="De vrais dessins d'enfants prennent vie : rassemble une troupe de héros, repousse les hordes et bats les monstres.">
 <meta name="theme-color" content="#ffd23f">
@@ -34,8 +34,8 @@ h2{margin:0;font:400 30px/1.05 var(--t)}
 p{margin:0}
 .go{background:var(--gold);font-size:25px;width:100%;min-height:60px}
 .row{display:flex;gap:10px;width:100%}.row button{flex:1}
-.cast{display:flex;align-items:end;justify-content:center;gap:2px;width:100%;background:#a9d987;border-radius:16px;padding:10px 6px 6px}
-.cast figure{margin:0;min-width:0}.cast img{display:block;width:100%}.cast figcaption{font:400 13px/1.2 var(--t);margin-top:5px;white-space:nowrap}.cast .h{width:20%}.cast .m{width:27%}
+.cast{display:flex;align-items:start;justify-content:center;gap:4px;width:100%;background:#a9d987;border-radius:16px;padding:10px 6px 6px}
+.cast figure{margin:0;min-width:0}.cast img{display:block;width:100%;height:62px;object-fit:contain;object-position:bottom}.cast figcaption{font:400 13px/1.1 var(--t);margin-top:6px}.cast .h{width:17%}.cast .m{width:21%}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;text-align:left;font-size:15.5px}
 ul b{font:400 16px/1.2 var(--t)}
 .big{font:400 58px/1 var(--t)}
@@ -56,7 +56,7 @@ ul b{font:400 16px/1.2 var(--t)}
 <div class="over" id="menu">
   <h1>Gribouilles</h1>
   <div class="card">
-    <div class="cast"><figure class="h"><img src="hero.png" alt="Le héros noir à l'épée"><figcaption>Le héros</figcaption></figure><figure class="m"><img src="monstre-vert.png" alt="Le monstre vert"><figcaption>Glue Glue</figcaption></figure><figure class="m"><img src="monstre-bleu.png" alt="Le monstre bleu"><figcaption>Yoyo</figcaption></figure><figure class="m"><img src="monstre-orange.png" alt="Le monstre orange"><figcaption>Crabo</figcaption></figure></div>
+    <div class="cast"><figure class="h"><img src="hero.png" alt="Le héros noir à l'épée"><figcaption>Le héros</figcaption></figure><figure class="m"><img src="monstre-vert.png" alt="Le monstre vert"><figcaption>Glue Glue</figcaption></figure><figure class="m"><img src="monstre-bleu.png" alt="Le monstre bleu"><figcaption>Yoyo</figcaption></figure><figure class="m"><img src="monstre-orange.png" alt="Le monstre orange"><figcaption>Crabo</figcaption></figure><figure class="m"><img src="monstre-rose.png" alt="Le monstre rose"><figcaption>Plein d'pieds</figcaption></figure></div>
     <ul>
       <li><b>À gauche</b> : repousse la horde avec tes éclairs.</li>
       <li><b>À droite</b> : tire sur les panneaux, puis passe dans les verts pour gagner des héros.</li>
@@ -84,7 +84,7 @@ try { store = { ...store, ...JSON.parse(localStorage.getItem("gribouilles") || "
 const save = () => { try { localStorage.setItem("gribouilles", JSON.stringify(store)); } catch { } };
 sound.on = store.sound;
 let game = null, demo, mode = "menu", tx = 0, last = null, slow = 0, t0 = 0;
-function newDemo() { demo = createGame(Math.random() * 1e9 | 0, 1 + Math.floor(Math.random() * 3)); demo.lt = 24; demo.n = 40; }
+function newDemo() { demo = createGame(Math.random() * 1e9 | 0, 1 + Math.floor(Math.random() * 4)); demo.lt = 24; demo.n = 40; }
 newDemo();
 const show = m => { mode = m; $("menu").hidden = m !== "menu"; $("pause").hidden = m !== "pause"; $("end").hidden = m !== "end"; $("hud").hidden = m !== "play"; if (m !== "play") $("hint").hidden = true; };
 function menu() {

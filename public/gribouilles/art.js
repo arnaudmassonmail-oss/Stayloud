@@ -1,21 +1,22 @@
 // GRIBOUILLES : tout le dessin. Les personnages sont les dessins des enfants (images détourées),
 // le décor est « colorié au feutre » par le programme pour aller avec.
-import { TEAMS, SHOWN, team, FIRE, BOLT } from "./game.js";
+import { TEAMS, SHOWN, team, FIRE, BOLT, STOMP } from "./game.js";
 
 const P2 = Math.PI * 2, INK = "#1b1830", DEPTH = 58, FONT = '"Titan One", "Arial Rounded MT Bold", system-ui, sans-serif';
-export const COLORS = ["#4f9e2f", "#2433b4", "#f26a1b"];
+export const COLORS = ["#4f9e2f", "#2433b4", "#f26a1b", "#e8389a"];
 // Gueules des monstres (en fraction de l'image) : les attaques partent de là.
-const MOUTHS = { fire: [[.2, .55], [.86, .74]], tornado: [[.62, .1], [.88, .37], [.97, .47]], bolt: [[.05, .1], [.93, .15]] };
+const MOUTHS = { fire: [[.2, .55], [.86, .74]], tornado: [[.62, .1], [.88, .37], [.97, .47]], bolt: [[.05, .1], [.93, .15]], stomp: [] };
 const WORLDS = [
   { sky: "#d9f0fb", ground: "#a9d987", dark: "#8cc56a", road: "#efe2bd", prop: "tree" },
   { sky: "#c9d6f2", ground: "#9fcbe8", dark: "#82b5d8", road: "#e9e6dc", prop: "wave" },
   { sky: "#ffe6b0", ground: "#f4c184", dark: "#e6a765", road: "#f3e6c4", prop: "volcano" },
+  { sky: "#ffe3f1", ground: "#d6b8ee", dark: "#bd97de", road: "#f6ecd9", prop: "boot" },
 ];
 const img = {}; let ready = false, sp = null;
 export function load() {
   const names = ["hero", ...TEAMS.map(t => t.foe), ...TEAMS.map(t => t.boss)];
   return Promise.all(names.map(n => new Promise((ok, no) => { const i = new Image(); i.onload = () => { img[n] = i; ok(); }; i.onerror = no; i.src = n + ".png"; })))
-    .then(() => { sp = { hero: walk(img.hero, 112), foes: TEAMS.map(t => walk(img[t.foe], 104)), bosses: TEAMS.map(t => wobble(img[t.boss], 520)), props: WORLDS.map(w => prop(w.prop)) }; ready = true; });
+    .then(() => { sp = { hero: walk(img.hero, 112), foes: TEAMS.map(t => walk(img[t.foe], 104)), bosses: TEAMS.map(t => wobble(img[t.boss], 520)), props: WORLDS.map(w => prop(w.prop)), foot: foot() }; ready = true; });
 }
 const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = Math.ceil(w); c.height = Math.ceil(h); return c; };
 // Deux pas de marche : le bas du dessin (les jambes) penche d'un côté puis de l'autre, le corps se balance.
@@ -47,9 +48,23 @@ function prop(kind) {
   const deco = (lw, col) => {
     if (kind === "tree") { line(x, [66, 158, 68, 98], col || "#8a5a2b", lw || 13); line(x, [84, 158, 82, 98], col || "#8a5a2b", lw || 13); for (const [a, b, r, k] of [[48, 74, 32, 1], [98, 70, 34, 4], [74, 42, 34, 7]]) blob(x, a, b, r, k, col || "#5fae3c", col || "#2f7a1f", lw || 6); if (!col) line(x, [52, 60, 62, 78, 72, 40, 84, 62, 96, 50, 102, 84], "#2f7a1f", 4); }
     else if (kind === "wave") { const p = [14, 150, 26, 96, 58, 62, 98, 66, 118, 92, 104, 108, 90, 96, 76, 104, 78, 130, 136, 152]; poly(x, p, col || "#4f8fe0", col || "#1c3f9e", lw || 6); if (!col) { line(x, [36, 136, 44, 104, 66, 84], "#fff", 5); line(x, [58, 138, 62, 118], "#fff", 5); } }
+    else if (kind === "boot") {                            // une botte de géant, plantée au bord de la route
+      poly(x, [40, 22, 92, 18, 94, 92, 134, 112, 140, 148, 38, 150], col || "#8f6be0", col || "#4a2a96", lw || 6);
+      if (!col) { poly(x, [36, 14, 96, 10, 98, 36, 38, 40], "#ffd83a", "#a87400", 5); line(x, [38, 138, 138, 136], "#4a2a96", 7); for (const y of [56, 72, 88]) line(x, [66, y, 90, y + 7], "#fff", 5); }
+    }
     else { poly(x, [12, 154, 54, 62, 96, 62, 140, 154], col || "#a5613a", col || "#5d3018", lw || 6); if (!col) { poly(x, [54, 62, 62, 92, 72, 76, 80, 104, 88, 74, 96, 62], "#ff4a1c", "#c22806", 4); line(x, [30, 142, 48, 110], "#5d3018", 4); line(x, [118, 144, 106, 118], "#5d3018", 4); } line(x, [64, 52, 58, 26], col || "#ff8a1f", lw || 6); line(x, [75, 48, 77, 14], col || "#ffc21a", lw || 6); line(x, [88, 52, 96, 28], col || "#ff8a1f", lw || 6); }
   };
   deco(18, "#fffdf6"); deco(); return c;
+}
+// Pied géant, vu de face, avec ses cinq orteils
+function foot() {
+  const c = canvas(190, 520), x = c.getContext("2d"); x.lineCap = x.lineJoin = "round";
+  for (const [lw, line1, fill] of [[26, "#fffdf6", "#fffdf6"], [9, "#c2187a", "#ff8cc6"]]) {
+    poly(x, [58, -20, 60, 330, 24, 420, 28, 478, 162, 478, 168, 420, 130, 330, 132, -20], fill, line1, lw);
+    [[36, 478, 22], [68, 488, 17], [96, 490, 16], [122, 488, 15], [148, 482, 14]].forEach(([a, b, r], i) => blob(x, a, b, r, i, fill, line1, lw));
+  }
+  for (const [a, b, r] of [[32, 484, 9], [67, 494, 7], [96, 496, 6], [122, 494, 6], [148, 487, 6]]) ell(x, a, b, r, r * .7, "#fff", "#c2187a", 3);
+  line(x, [74, 60, 78, 150], "#e8389a", 6); line(x, [112, 180, 108, 270], "#e8389a", 6); return c;
 }
 export function text(c, t, x, y, h, fill = "#fff", stroke = INK, w = .2) { c.font = `${Math.round(h)}px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round"; c.strokeStyle = stroke; c.lineWidth = h * w; c.strokeText(t, x, y); c.fillStyle = fill; c.fillText(t, x, y); }
 function bolt(c, x0, y0, x1, y1, k, w, wide = 1, fill = "#e9fbff", edge = "#1769d6") {      // éclair dessiné à la main
@@ -67,7 +82,7 @@ export function layout(W, H) {
   return { W, H, u, p, yf: p(0, 130).y };
 }
 function background(c, v, g) {
-  const { W, H, u, p, yf } = v, k = (g.lv - 1) % 3, w = WORLDS[k];
+  const { W, H, u, p, yf } = v, k = (g.lv - 1) % WORLDS.length, w = WORLDS[k];
   c.fillStyle = w.sky; c.fillRect(0, 0, W, H); 
   c.strokeStyle = "rgba(90,120,200,.16)"; c.lineWidth = u; for (let y = yf % (15 * u); y < yf; y += 15 * u) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }   // lignes du cahier
   if (k !== 1) { const sx = W * .87, sy = yf * .5, r = W * .06; for (let i = 0; i < 10; i++) { const a = i / 10 * P2 + g.t * .15; line(c, [sx + Math.cos(a) * r * 1.35, sy + Math.sin(a) * r * 1.35, sx + Math.cos(a) * r * 1.85, sy + Math.sin(a) * r * 1.85], "#ffb400", 4 * u); } blob(c, sx, sy, r, 2, "#ffd83a", "#f59a00", 3.5 * u); }
@@ -81,7 +96,7 @@ function background(c, v, g) {
 }
 export function draw(c, g, W, H) {
   if (!ready) return;
-  const v = layout(W, H), { u, p } = v, t = g.t, lvk = (g.lv - 1) % 3;
+  const v = layout(W, H), { u, p } = v, t = g.t, lvk = (g.lv - 1) % WORLDS.length;
   c.save(); c.lineCap = c.lineJoin = "round"; if (g.shake > 0) c.translate(Math.sin(t * 90) * g.shake * 16 * u, Math.cos(t * 70) * g.shake * 10 * u);
   background(c, v, g);
   const put = (im, x, y, h) => { const w = h * im.width / im.height; c.drawImage(im, x - w / 2, y - h * .95, w, h); };
@@ -99,7 +114,7 @@ export function draw(c, g, W, H) {
       const a = p(e.x0, z), b = p(e.x1, z), h = a.s * W * .235, w = b.x - a.x, ok = e.v > 0, m = ok ? ["#7bd66a", "#3ea838", "#1f6b22"] : ["#ff8c7d", "#e24432", "#8e1c12"], lw = 3.2 * u * a.s + .6, y = a.y - h;
       c.fillStyle = "rgba(27,24,48,.2)"; c.fillRect(a.x + w * .03, a.y - h * .03, w, h * .1); poly(c, [a.x, y + h * .03, b.x - w * .01, y, b.x, a.y, a.x + w * .01, a.y - h * .02], m[0], "#fffdf6", lw * 3.4); scribble(c, a.x + lw, y + h * .05, w - lw * 2, h * .9, m[1], Math.max(2, h * .1)); poly(c, [a.x, y + h * .03, b.x - w * .01, y, b.x, a.y, a.x + w * .01, a.y - h * .02], null, m[2], lw);
       nums.push([(ok ? "+" : "") + e.v, a.x + w / 2, a.y - h * .48, Math.min(h * .7, w * .42) * (e.hit ? 1.12 : 1)]);
-    } else if (k === 2) { const a = p(e.x, z), T = team(g.lv), im = sp.bosses[TEAMS.indexOf(T)][Math.floor(e.t * 7) % 6], h = a.s * W * .74 * (1 + (e.act > 0 ? .1 * Math.sin(e.act * 9) : 0)), w = h * im.width / im.height, x = Math.max(w * .3, a.x) + (e.hit ? Math.sin(t * 80) * 2 * u : 0); ell(c, x, a.y, w * .4, h * .06, "rgba(27,24,48,.22)"); put(im, x, a.y, h); e.sx = x - w / 2; e.sy = a.y - h * .95; e.sw = w; e.sh = h; bar = e; if (e.act > .1) for (const q of MOUTHS[T.attack]) { const X = e.sx + q[0] * w, Y = e.sy + q[1] * h; after.push(() => blob(c, X, Y, h * .07 * (1 + Math.random() * .4), t * 9, T.attack === "tornado" ? "#d8e5ff" : "#ffd83a", ["#d23a08", "#2433b4", "#f59a00"][lvk], 2.5 * u)); } }
+    } else if (k === 2) { const a = p(e.x, z), T = team(g.lv), im = sp.bosses[TEAMS.indexOf(T)][Math.floor(e.t * 7) % 6], h = a.s * W * .74 * (1 + (e.act > 0 ? .1 * Math.sin(e.act * 9) : 0)), w = h * im.width / im.height, x = Math.max(w * .3, a.x) + (e.hit ? Math.sin(t * 80) * 2 * u : 0); ell(c, x, a.y, w * .4, h * .06, "rgba(27,24,48,.22)"); put(im, x, a.y, h); e.sx = x - w / 2; e.sy = a.y - h * .95; e.sw = w; e.sh = h; bar = e; if (e.act > .1) for (const q of MOUTHS[T.attack]) { const X = e.sx + q[0] * w, Y = e.sy + q[1] * h; after.push(() => blob(c, X, Y, h * .07 * (1 + Math.random() * .4), t * 9, T.attack === "tornado" ? "#d8e5ff" : "#ffd83a", ["#d23a08", "#2433b4", "#f59a00", "#c2187a"][lvk], 2.5 * u)); } }
     else if (k === 3) { const a = p(0, z), h = a.s * W * .07, w = a.s * W * .03; poly(c, [a.x - w / 2, a.y, a.x - w / 2, a.y - h * .75, a.x, a.y - h, a.x + w / 2, a.y - h * .75, a.x + w / 2, a.y], ["#ffd83a", "#e24432", "#4f8fe0"][e % 3], INK, Math.max(.8, 2.2 * u * a.s)); }
     else if (k === 4) { const a = p(e * 1.36, z); put(sp.props[lvk], a.x, a.y, a.s * W * .36); }
     else { const a = p(e.x, z), s = a.s * W * .2; ell(c, a.x, a.y, s * .4, s * .1, "rgba(27,24,48,.25)"); if (z > 2) tornado(c, a.x, a.y, s, t + e.ph); else after.push(() => tornado(c, a.x, a.y, s, t + e.ph)); }
@@ -109,7 +124,7 @@ export function draw(c, g, W, H) {
   const n = Math.min(SHOWN, g.n), sq = []; for (let i = 0; i < n; i++) { const r = .054 * Math.sqrt(i), a = i * 2.4; sq.push([g.x + Math.cos(a) * r, Math.sin(a) * r * 15, i]); } sq.sort((a, b) => b[1] - a[1]);
   for (const [x, z, i] of sq) { const a = p(x, z); put(sp.hero[(Math.floor(t * 7) + i) & 1], a.x, a.y, a.s * W * .17); }
   for (const f of after) f();
-  for (const h of g.hazards) if (h.type === "fire") fire(h); else if (h.type === "bolt") strike(h);
+  for (const h of g.hazards) if (h.type === "fire") fire(h); else if (h.type === "bolt") strike(h); else if (h.type === "stomp") stomp(h);
   for (const f of g.fx) effect(f);
   for (const q of nums.reverse()) text(c, ...q);
   if (bar) { const w = Math.max(W * .3, bar.sw * .6), h = 9 * u, x = Math.min(W - w - 12 * u, Math.max(12 * u, bar.sx + bar.sw / 2 - w / 2)), y = Math.max(H * .125, bar.sy - 14 * u), f = Math.max(0, bar.hp / bar.max); poly(c, [x, y, x + w, y - u, x + w, y + h, x, y + h], "#fffdf6", "#fffdf6", 7 * u); c.fillStyle = "#e24432"; c.fillRect(x, y, w * f, h); if (bar.armor) { c.fillStyle = "#8c93a8"; c.fillRect(x + w * .6, y, Math.max(0, w * (f - .6)), h); } poly(c, [x, y, x + w, y - u, x + w, y + h, x, y + h], null, INK, 2.4 * u); text(c, String(Math.max(0, Math.ceil(bar.hp))), x + w / 2, y - 9 * u, 16 * u); }
@@ -120,6 +135,7 @@ export function draw(c, g, W, H) {
 
   function zone(h) {
     if (h.type === "fire") { const a = p(h.x, 0), r = h.r * W * .5, k = Math.min(1, h.t / FIRE.fuse); ell(c, a.x, a.y, r, r * .42, h.lit ? "#ff9a3c" : "rgba(255,90,30,.28)", "#d23a08", 4 * u); if (!h.lit) ell(c, a.x, a.y, r * k, r * .42 * k, "rgba(255,90,30,.4)"); }
+    else if (h.type === "stomp") { if (h.t < 0) return; const a = p(h.x, 0), r = h.r * W * .5, k = Math.min(1, h.t / STOMP.fuse); ell(c, a.x, a.y, r, r * .4, "rgba(194,24,122,.16)", "#c2187a", 4 * u); ell(c, a.x, a.y, r * k, r * .4 * k, "rgba(74,20,70,.42)"); }
     else if (h.x !== null) { const a = p(h.x - h.r, -12), b = p(h.x + h.r, -12), d = p(h.x + h.r, 40), e = p(h.x - h.r, 40); poly(c, [a.x, a.y, b.x, b.y, d.x, d.y, e.x, e.y], Math.floor(h.t * 12) & 1 ? "rgba(255,200,0,.6)" : "rgba(255,216,58,.35)", "#f59a00", 3 * u); }
   }
   function fire(h) {
@@ -129,6 +145,11 @@ export function draw(c, g, W, H) {
   }
   function strike(h) {
     if (!h.struck || h.x === null) return; const a = p(h.x, 0), b = g.boss, q = MOUTHS.bolt[h.m], X = b && b.sw ? b.sx + q[0] * b.sw : a.x, Y = b && b.sw ? b.sy + q[1] * b.sh : 0; c.globalAlpha = Math.max(0, 1 - (h.t - BOLT.fuse) / .3); bolt(c, X, Y, a.x, a.y, h.m, 9 * u, 1.1, "#fff04a", "#f08a00"); blob(c, a.x, a.y, W * .11, t * 20, "#fff7b0", "#f08a00", 4 * u, 9); c.globalAlpha = 1;
+  }
+  function stomp(h) {                                       // le pied tombe du ciel, s'écrase, puis remonte
+    if (h.t < STOMP.fuse - .22) return; const a = p(h.x, 0), k = Math.min(1, (h.t - STOMP.fuse + .22) / .22), up = Math.max(0, (h.t - STOMP.fuse - .25) / .25), w = h.r * W * 1.12, H2 = w * sp.foot.height / sp.foot.width, y = a.y + w * .12 - (1 - k * k + up * up) * H * .9;
+    if (k === 1 && !up) for (const s of [-1, 1]) line(c, [a.x + s * w * .6, a.y, a.x + s * w * .85, a.y - w * .18], "#c2187a", 4 * u);
+    c.save(); c.translate(a.x, y); if (h.m) c.scale(-1, 1); c.drawImage(sp.foot, 0, 0, sp.foot.width, 30, -w / 2, -H2 - H, w, H + 2); c.drawImage(sp.foot, -w / 2, -H2, w, H2); c.restore();
   }
   function effect(f) {
     const a = p(f.x, f.z), k = f.t / f.d, r = a.s * W * (f.kind === "big" ? .15 : .085), y = a.y - a.s * W * .04;

@@ -13,7 +13,7 @@ test("gribouilles: same seed, same game", () => {
 test("gribouilles: staying on one side loses, switching sides reaches the monsters", () => {
   for (let s = 1; s <= 4; s++) {
     assert.ok(play(s, () => .5, 60).over, "always right: the horde wins");
-    assert.equal(play(s, g => -.5 + .4 * Math.sin(g.t * 2), 350).over, true, "always left: too few heroes in the end");
+    assert.equal(play(s, g => -.5 + .4 * Math.sin(g.t * 2), 450).over, true, "always left: too few heroes in the end");
   }
   const runs = [1, 2, 3, 4, 5, 6].map(s => play(s, autopilot));
   assert.ok(runs.filter(g => g.bosses >= 2).length >= 5, "the autopilot beats at least 2 monsters: " + runs.map(g => g.bosses));
@@ -28,13 +28,13 @@ test("gribouilles: an enemy reaching the troop takes one hero", () => {
   const g = arena(); g.boss = null; g.foes.push({ x: g.x, z: 1.5, hp: 1e6, kind: 0, k: 1 }); step(g, DT, g.x); assert.equal(g.n, 59); assert.equal(g.foes.length, 0);
 });
 test("gribouilles: each team has its own colour, monster and attack, then teams mix", () => {
-  assert.deepEqual([1, 2, 3, 4].map(l => team(l).id), ["vert", "bleu", "orange", "vert"]);
-  assert.deepEqual([1, 2, 3].map(l => foeKind(l, .1)), [0, 1, 2]);
-  assert.equal(new Set([.05, .2, .35, .9].map(r => foeKind(4, r))).size, 3);
+  assert.deepEqual([1, 2, 3, 4, 5].map(l => team(l).id), ["vert", "bleu", "orange", "rose", "vert"]);
+  assert.deepEqual([1, 2, 3, 4].map(l => foeKind(l, .1)), [0, 1, 2, 3]);
+  assert.equal(new Set([.05, .15, .25, .35, .9].map(r => foeKind(5, r))).size, 4);
   for (const t of TEAMS) for (const f of [t.foe, t.boss, "hero"]) assert.ok(fs.existsSync(new URL(f + ".png", DIR)), f);
 });
 test("gribouilles: every attack hurts whoever stays and misses whoever dodges", () => {
-  for (const level of [1, 2, 3]) {
+  for (const level of [1, 2, 3, 4]) {
     const run = dodge => { let lost = 0; for (let k = 0; k < 8; k++) { const g = arena(level); g.x = -.4 + k * .1; g.rand = createGame(k, level).rand; const x0 = g.x; attack(g); for (let i = 0; i < 60 * 5 && !g.over; i++) step(g, DT, dodge ? autopilot({ ...g, boss: null }) : x0); lost += 60 - g.n; } return lost; };
     const stay = run(false), move = run(true); assert.ok(stay > 15, `level ${level}: staying costs ${stay}`); assert.ok(move < stay * .35, `level ${level}: dodging costs ${move} against ${stay}`);
   }
@@ -53,10 +53,10 @@ test("gribouilles: the offline copy lists files that exist", () => {
 });
 test("gribouilles: the monsters bear the names the children chose, in the game and in the menu", () => {
   const html = fs.readFileSync(new URL("index.html", DIR), "utf8");
-  assert.deepEqual(TEAMS.map(t => t.name), ["Glue Glue", "Yoyo", "Crabo"]); for (const t of TEAMS) assert.ok(html.includes(`<figcaption>${t.name}</figcaption>`), t.name);
+  assert.deepEqual(TEAMS.map(t => t.name), ["Glue Glue", "Yoyo", "Crabo", "Plein d'pieds"]); for (const t of TEAMS) assert.ok(html.includes(`<figcaption>${t.name}</figcaption>`), t.name);
 });
-test("gribouilles: a clumsy player (slow, badly aimed, rarely dodging) beats the first three monsters", () => {
-  for (const level of [1, 2, 3]) {
+test("gribouilles: a clumsy player (slow, badly aimed, rarely dodging) beats the first four monsters", () => {
+  for (const level of [1, 2, 3, 4]) {
     let wins = 0;
     for (let s = 1; s <= 10; s++) {
       const g = createGame(s, level), r = createGame(s + 99).rand; let next = 0, now = 0, then = 0;

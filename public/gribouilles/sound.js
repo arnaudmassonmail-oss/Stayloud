@@ -10,6 +10,7 @@ const S = {
   green: [.1, () => tone(520, 1050, .14, "triangle", .12)], gain: [.1, () => [523, 659, 784].forEach((f, i) => tone(f, f * 1.01, .16, "triangle", .14, i * .06))],
   hurt: [.18, () => tone(260, 80, .22, "sawtooth", .08)], boss: [1, () => { tone(110, 55, .8, "sawtooth", .13); noise(.7, 500, .25); }],
   fire: [.3, () => noise(.8, 1400, .16)], burn: [.15, () => noise(.6, 900, .3)], tornado: [.3, () => { noise(1.3, 700, .3); tone(170, 420, 1, "sine", .07); }], bolt: [.3, () => tone(900, 1700, .5, "square", .025)],
+  stomp: [.3, () => tone(700, 160, .9, "sine", .07)], thud: [.1, () => { noise(.3, 260, .6); tone(120, 38, .28, "sine", .3); }],
   strike: [.1, () => { noise(.35, 5000, .4); tone(1900, 70, .22, "sawtooth", .09); }], crack: [1, () => { noise(.5, 3000, .4); tone(500, 60, .4, "square", .08); }],
   win: [1, () => { noise(1, 900, .45); [523, 659, 784, 1047].forEach((f, i) => tone(f, f, .3, "triangle", .15, .25 + i * .12)); }], over: [1, () => [392, 330, 262, 196].forEach((f, i) => tone(f, f * .97, .32, "triangle", .14, i * .2))],
 };
