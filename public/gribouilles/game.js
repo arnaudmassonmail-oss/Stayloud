@@ -3,21 +3,25 @@
 //  - à gauche (x < 0) arrive la horde : chaque ennemi qui touche la troupe emporte un héros ;
 //  - à droite (x > 0) arrivent des panneaux : tirer dessus fait monter leur chiffre, passer dedans donne les héros ;
 //  - au bout du parcours, un monstre, avec sa propre attaque. Le battre ouvre le niveau suivant.
-export const FAR = 105, RANGE = 58, WAVE = 30, START = 12, SHOWN = 45;
+export const FAR = 105, RANGE = 58, WAVE = 30, START = 20, SHOWN = 45;
 export const TEAMS = [
-  { id: "vert", foe: "vert", boss: "monstre-vert", name: "Le monstre vert", attack: "fire", tip: "Sors des flammes !" },
-  { id: "bleu", foe: "bleu", boss: "monstre-bleu", name: "Le monstre bleu", attack: "tornado", tip: "Passe entre les tornades !" },
-  { id: "orange", foe: "orange", boss: "monstre-orange", name: "Le monstre orange", attack: "bolt", tip: "Casse sa carapace !" },
+  { id: "vert", foe: "vert", boss: "monstre-vert", name: "Glue Glue", attack: "fire", tip: "Sors des flammes !" },
+  { id: "bleu", foe: "bleu", boss: "monstre-bleu", name: "Yoyo", attack: "tornado", tip: "Passe entre les tornades !" },
+  { id: "orange", foe: "orange", boss: "monstre-orange", name: "Crabo", attack: "bolt", tip: "Casse sa carapace !" },
 ];
+// Les premiers niveaux sont doux : moins de dégâts reçus, monstres moins solides, horde plus clairsemée.
+export const ease = level => [.4, .5, .55, .6, .65, .65, .72, .8, .88, .94][level - 1] ?? 1;
+// Coup de pouce : à chaque essai raté d'un même niveau, on repart avec 10 héros de plus (40 au maximum).
+export const helpFor = fails => Math.min(40, 10 * fails);
 export const team = level => TEAMS[(level - 1) % TEAMS.length];
 // La couleur des ennemis d'une rangée : au deuxième tour, les équipes se mélangent.
 export const foeKind = (level, r) => level > TEAMS.length && r < .4 ? Math.floor(r / .4 * TEAMS.length) : (level - 1) % TEAMS.length;
-export const foeSpeed = level => Math.min(12, 7 + .5 * level);
+export const foeSpeed = level => Math.min(12, 5.8 + .7 * level);
 export const foeHp = level => 1 + .5 * (level - 1);
 // Vie du monstre : selon le niveau, plus une part liée à la troupe, pour que le combat dure assez longtemps.
-export const bossHp = (level, n) => Math.round((700 * Math.pow(1.35, level - 1) + n * 24) / 10) * 10;
+export const bossHp = (level, n) => Math.round(ease(level) * (700 * Math.pow(1.22, level - 1) + n * 24) / 10) * 10;
 export const ARMOR = .4;                                  // part de la vie du monstre orange protégée par sa carapace
-export const attackGap = level => Math.max(2.1, 3.6 - .15 * (level - 1));
+export const attackGap = level => Math.max(2.1, 4.6 - .3 * (level - 1));
 export const FIRE = { fuse: 1.35, burn: 1.7, r: .27 }, BOLT = { fuse: .85, r: .13 };
 export const radius = n => .042 * Math.sqrt(Math.min(n, SHOWN));
 export const dps = n => n * 3;                            // dégâts par seconde de toute la troupe
@@ -30,20 +34,20 @@ export function rng(seed) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const between = (g, a, b) => a + g.rand() * (b - a);
 
-export function createGame(seed = Date.now(), level = 1) {
-  const g = { rand: rng(seed), t: 0, lv: level, lt: 0, n: START + (level - 1) * 25, x: -.4, foes: [], shots: [], gates: [], fx: [], hazards: [], boss: null,
+export function createGame(seed = Date.now(), level = 1, help = 0) {
+  const g = { rand: rng(seed), t: 0, lv: level, lt: 0, n: START + (level - 1) * 25 + help, x: -.4, foes: [], shots: [], gates: [], fx: [], hazards: [], boss: null,
     row: 0, gateIn: 2.6, fire: 0, kills: 0, bosses: 0, best: START, score: 0, over: false, scroll: 0, msg: null, id: 0, events: [], shake: 0 };
   for (let z = 58; z < FAR; z += 2.6) addRow(g, z);
   addGate(g, 48); addGate(g, 86);
   return g;
 }
 function addRow(g, z) {
-  const full = Math.min(1, .55 + g.lt / WAVE * .35 + g.lv * .06);
+  const full = Math.min(1, .38 + g.lt / WAVE * .3 + g.lv * .1);
   for (let i = 0; i < 8; i++) if (g.rand() < full)
     g.foes.push({ x: -.94 + i * .118 + between(g, -.025, .025), z: z + between(g, -.9, .9), hp: foeHp(g.lv), kind: foeKind(g.lv, g.rand()), k: g.id++ });
 }
 export function addGate(g, z) {
-  const bad = -Math.round(between(g, 3, 8) + g.lv * 2);
+  const bad = -Math.round(between(g, 2, 5) + g.lv * 2);
   if (g.rand() < .4) g.gates.push({ x0: .06, x1: .5, z, v: bad, p: 0, hit: 0 }, { x0: .52, x1: .97, z, v: Math.round(between(g, 2, 6)), p: 0, hit: 0 });
   else g.gates.push({ x0: .06, x1: .97, z, v: bad, p: 0, hit: 0 });
 }
@@ -76,15 +80,15 @@ function updateHazards(g, dt) {
     h.t += dt;
     if (h.type === "fire") {
       if (h.t > FIRE.fuse && !h.lit) { h.lit = true; g.events.push("burn"); }
-      if (h.lit && Math.abs(g.x - h.x) < h.r + R * .4) { h.acc = (h.acc || 0) + dt * (4 + g.n * .22); if (h.acc >= 3) { lose(g, h.acc); h.acc = 0; } }
+      if (h.lit && Math.abs(g.x - h.x) < h.r + R * .4) { h.acc = (h.acc || 0) + dt * ease(g.lv) * (4 + g.n * .22); if (h.acc >= 3) { lose(g, h.acc); h.acc = 0; } }
       if (h.t > FIRE.fuse + FIRE.burn || !g.boss) h.done = true;
     } else if (h.type === "tornado") {
       h.z -= (17 + g.lv * .5) * dt; h.x = clamp(h.from + (h.x0 - h.from) * Math.min(1, h.t * 1.3), -1, 1) + Math.sin(h.t * 3.2 + h.ph) * .1;
-      if (!h.hit && h.z < 3 && h.z > -4 && Math.abs(g.x - h.x) < h.r + R * .6) { h.hit = true; const k = 3 + g.n * .13; for (let i = 0; i < Math.min(8, k); i++) fx(g, h.x, 2, "away"); lose(g, k); }
+      if (!h.hit && h.z < 3 && h.z > -4 && Math.abs(g.x - h.x) < h.r + R * .6) { h.hit = true; const k = ease(g.lv) * (3 + g.n * .13); for (let i = 0; i < Math.min(8, k); i++) fx(g, h.x, 2, "away"); lose(g, k); }
       if (h.z < -12) h.done = true;
     } else {
       if (h.t >= 0 && h.x === null) h.x = g.x;             // il vise la troupe, puis ne bouge plus
-      if (h.t > BOLT.fuse && !h.struck) { h.struck = true; g.events.push("strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, 3 + g.n * .13); }
+      if (h.t > BOLT.fuse && !h.struck) { h.struck = true; g.events.push("strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * (3 + g.n * .13)); }
       if (h.t > BOLT.fuse + .3 || (!g.boss && !h.struck)) h.done = true;
     }
     if (g.over) return;
@@ -161,7 +165,7 @@ function updateBoss(g, dt) {
   const b = g.boss; b.t += dt; b.hit = Math.max(0, b.hit - dt); b.act = Math.max(0, b.act - dt);
   if (b.z > 42) b.z -= 17 * dt;
   else if (b.z > 11) { b.z -= 1.1 * dt; b.x = -.48 + Math.sin(b.t * .7) * .12; b.cd -= dt; if (b.cd <= 0) { b.cd = attackGap(g.lv); b.act = .6; attack(g); } }
-  else { b.x += clamp(g.x - b.x, -.5 * dt, .5 * dt); b.bite -= dt; if (b.bite <= 0 && Math.abs(b.x - g.x) < .35) { b.bite = 1; b.act = .4; lose(g, 4 + g.n * .15); g.shake = .2; } }
+  else { b.x += clamp(g.x - b.x, -.5 * dt, .5 * dt); b.bite -= dt; if (b.bite <= 0 && Math.abs(b.x - g.x) < .35) { b.bite = 1; b.act = .4; lose(g, ease(g.lv) * (4 + g.n * .15)); g.shake = .2; } }
   if (b.hp > 0) return;
   for (let i = 0; i < 9; i++) fx(g, b.x + between(g, -.25, .25), b.z + between(g, -3, 5), "big");
   const gift = 10 + 5 * g.lv; g.boss = null; g.hazards = []; g.bosses++; g.score += 1000 * g.lv; g.n += gift; g.best = Math.max(g.best, g.n);

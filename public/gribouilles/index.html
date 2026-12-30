@@ -35,7 +35,7 @@ p{margin:0}
 .go{background:var(--gold);font-size:25px;width:100%;min-height:60px}
 .row{display:flex;gap:10px;width:100%}.row button{flex:1}
 .cast{display:flex;align-items:end;justify-content:center;gap:2px;width:100%;background:#a9d987;border-radius:16px;padding:10px 6px 6px}
-.cast img{min-width:0;flex:0 1 auto;height:auto;object-fit:contain}.cast .h{width:20%}.cast .m{width:27%}
+.cast figure{margin:0;min-width:0}.cast img{display:block;width:100%}.cast figcaption{font:400 13px/1.2 var(--t);margin-top:5px;white-space:nowrap}.cast .h{width:20%}.cast .m{width:27%}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;text-align:left;font-size:15.5px}
 ul b{font:400 16px/1.2 var(--t)}
 .big{font:400 58px/1 var(--t)}
@@ -56,7 +56,7 @@ ul b{font:400 16px/1.2 var(--t)}
 <div class="over" id="menu">
   <h1>Gribouilles</h1>
   <div class="card">
-    <div class="cast"><img class="h" src="hero.png" alt="Le héros noir à l'épée"><img class="m" src="monstre-vert.png" alt="Le monstre vert"><img class="m" src="monstre-bleu.png" alt="Le monstre bleu"><img class="m" src="monstre-orange.png" alt="Le monstre orange"></div>
+    <div class="cast"><figure class="h"><img src="hero.png" alt="Le héros noir à l'épée"><figcaption>Le héros</figcaption></figure><figure class="m"><img src="monstre-vert.png" alt="Le monstre vert"><figcaption>Glue Glue</figcaption></figure><figure class="m"><img src="monstre-bleu.png" alt="Le monstre bleu"><figcaption>Yoyo</figcaption></figure><figure class="m"><img src="monstre-orange.png" alt="Le monstre orange"><figcaption>Crabo</figcaption></figure></div>
     <ul>
       <li><b>À gauche</b> : repousse la horde avec tes éclairs.</li>
       <li><b>À droite</b> : tire sur les panneaux, puis passe dans les verts pour gagner des héros.</li>
@@ -69,12 +69,12 @@ ul b{font:400 16px/1.2 var(--t)}
 </div>
 <div class="over" id="pause" hidden><div class="card"><h2>Pause</h2><button class="go" id="resumeBtn">Continuer</button><button id="quitBtn">Menu</button></div></div>
 <div class="over" id="end" hidden><div class="card">
-  <h2>Plus de héros !</h2><div class="big" id="endScore">0</div><p id="endRec"></p><p id="endTxt"></p>
+  <h2>Plus de héros !</h2><div class="big" id="endScore">0</div><p id="endRec"></p><p id="endTxt"></p><p><b id="endHelp"></b></p>
   <button class="go" id="againBtn">Rejouer</button><div class="row"><button id="endMenu">Menu</button></div>
 </div></div>
 </div>
 <script type="module">
-import { createGame, step, autopilot, team } from "./game.js";
+import { createGame, step, autopilot, helpFor } from "./game.js";
 import { load, draw } from "./art.js";
 import { play, wake, sound } from "./sound.js";
 const $ = i => document.getElementById(i), cv = $("cv"), c = cv.getContext("2d"), stage = $("stage");
@@ -92,12 +92,14 @@ function menu() {
   $("contBtn").hidden = store.level < 2; $("contBtn").textContent = "Reprendre au niveau " + store.level;
   $("record").textContent = store.best ? "Record : " + store.best.toLocaleString("fr-FR") + " points" : "Avec de vrais dessins d'enfants";
 }
-function start(level = 1) { wake(); game = createGame(Date.now(), level); tx = game.x; slow = 0; show("play"); $("hint").hidden = false; }
+let fails = 0, failLv = 0;
+function start(level = 1) { wake(); if (level !== failLv) fails = 0; game = createGame(Date.now(), level, helpFor(fails)); tx = game.x; slow = 0; show("play"); $("hint").hidden = false; }
 function end() {
+  fails = game.lv === failLv ? fails + 1 : 1; failLv = game.lv;
   const rec = game.score > store.best; if (rec) store.best = game.score; save(); show("end");
   $("endScore").textContent = game.score.toLocaleString("fr-FR"); $("endRec").textContent = rec ? "Nouveau record !" : "Record : " + store.best.toLocaleString("fr-FR");
   $("endTxt").textContent = `Niveau ${game.lv} · ${game.kills} ennemis · ${game.bosses} monstre${game.bosses > 1 ? "s" : ""} · ${game.best} héros au plus`;
-  $("againBtn").textContent = game.lv > 1 ? "Reprendre au niveau " + game.lv : "Rejouer"; 
+  $("againBtn").textContent = game.lv > 1 ? "Reprendre au niveau " + game.lv : "Rejouer"; $("endHelp").textContent = `Coup de pouce : ${helpFor(fails)} héros de plus au prochain essai !`;
 }
 function icon() { $("soundBtn").innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${sound.on ? '<path d="M17 8.5a5 5 0 0 1 0 7"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`; $("soundBtn").setAttribute("aria-pressed", sound.on); }
 icon(); menu();

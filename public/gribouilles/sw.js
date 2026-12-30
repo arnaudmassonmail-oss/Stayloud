@@ -1,5 +1,5 @@
 // GRIBOUILLES : le jeu marche même sans réseau (réseau d'abord, copie locale sinon).
-const CACHE = 'gribouilles-v1';
+const CACHE = 'gribouilles-v3';
 const FILES = ['./', './index.html', './game.js', './art.js', './sound.js', './titan-one.woff2', './manifest.webmanifest', './hero.png', './vert.png', './bleu.png', './orange.png', './monstre-vert.png', './monstre-bleu.png', './monstre-orange.png', './icon-192.png', './icon-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => {})))).then(() => self.skipWaiting()));
