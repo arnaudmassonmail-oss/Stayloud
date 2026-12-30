@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Gribouilles</title>
+<meta name="claude:search" content="Jeu d'arcade à un doigt dont les personnages sont de vrais dessins d'enfants au feutre : une troupe de héros à l'épée qui lance des éclairs, trois hordes colorées et trois monstres à battre. On repousse la horde à gauche, on gagne des héros à droite.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="description" content="De vrais dessins d'enfants prennent vie : rassemble une troupe de héros, repousse les hordes et bats les monstres.">
+<meta name="theme-color" content="#ffd23f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+@font-face{font-family:"Titan One";src:url(titan-one.woff2) format("woff2");font-display:swap}
+:root{--ink:#1b1830;--paper:#fffdf6;--gold:#ffd23f;--t:"Titan One",ui-rounded,system-ui,sans-serif;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--ink);color-scheme:light;font:600 16px/1.35 ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+#stage{position:fixed;inset:0;margin:auto;max-width:calc(100dvh*.62);overflow:hidden;background:var(--gold)}
+canvas{width:100%;height:100%;display:block}
+button{font:400 18px/1.1 var(--t);color:var(--ink);cursor:pointer;border:3px solid var(--ink);border-radius:14px 18px 13px 19px;background:var(--paper);min-height:46px;padding:8px 16px;box-shadow:0 4px 0 var(--ink)}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+:focus-visible{outline:4px solid #1769d6;outline-offset:3px}
+#hud{position:absolute;left:12px;right:12px;top:calc(10px + var(--st));display:flex;gap:8px;align-items:center}
+#info{margin-right:auto;background:var(--paper);border:3px solid var(--ink);border-radius:14px;padding:5px 12px;font:400 16px/1.2 var(--t)}
+#hud button{width:46px;padding:0;display:grid;place-items:center;box-shadow:none}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.over{position:absolute;inset:0;overflow-y:auto;touch-action:pan-y;display:grid;align-content:center;justify-items:center;text-align:center;gap:12px;padding:calc(20px + var(--st)) 18px calc(20px + var(--sb));background:rgba(27,24,48,.5)}
+.card{background:var(--paper);border:4px solid var(--ink);border-radius:26px 20px 28px 18px;padding:20px 18px;width:min(100%,370px);display:grid;justify-items:center;gap:12px}
+h1{margin:0;font:400 clamp(38px,11vw,50px)/1 var(--t);color:var(--gold);-webkit-text-stroke:9px var(--ink);paint-order:stroke fill}
+h2{margin:0;font:400 30px/1.05 var(--t)}
+p{margin:0}
+.go{background:var(--gold);font-size:25px;width:100%;min-height:60px}
+.row{display:flex;gap:10px;width:100%}.row button{flex:1}
+.cast{display:flex;align-items:end;justify-content:center;gap:2px;width:100%;background:#a9d987;border-radius:16px;padding:10px 6px 6px}
+.cast img{min-width:0;flex:0 1 auto;height:auto;object-fit:contain}.cast .h{width:20%}.cast .m{width:27%}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;text-align:left;font-size:15.5px}
+ul b{font:400 16px/1.2 var(--t)}
+.big{font:400 58px/1 var(--t)}
+.small{font-size:14px}
+#hint{position:absolute;left:0;right:0;top:63%;text-align:center;font:400 17px/1.2 var(--t);color:var(--paper);-webkit-text-stroke:6px var(--ink);paint-order:stroke fill;pointer-events:none}
+@media(max-height:640px){.cast{display:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+<canvas id="cv" aria-label="Le jeu"></canvas>
+<div id="hud" hidden>
+  <div id="info">Niveau 1</div>
+  <button id="soundBtn" aria-label="Son"></button>
+  <button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+</div>
+<div id="hint" hidden>Glisse ton doigt à gauche et à droite</div>
+<div class="over" id="menu">
+  <h1>Gribouilles</h1>
+  <div class="card">
+    <div class="cast"><img class="h" src="hero.png" alt="Le héros noir à l'épée"><img class="m" src="monstre-vert.png" alt="Le monstre vert"><img class="m" src="monstre-bleu.png" alt="Le monstre bleu"><img class="m" src="monstre-orange.png" alt="Le monstre orange"></div>
+    <ul>
+      <li><b>À gauche</b> : repousse la horde avec tes éclairs.</li>
+      <li><b>À droite</b> : tire sur les panneaux, puis passe dans les verts pour gagner des héros.</li>
+      <li><b>Au bout</b> : bats le monstre et évite son attaque !</li>
+    </ul>
+    <button class="go" id="playBtn">Jouer</button>
+    <button id="contBtn" hidden></button>
+    <p class="small" id="record">Avec de vrais dessins d'enfants</p>
+  </div>
+</div>
+<div class="over" id="pause" hidden><div class="card"><h2>Pause</h2><button class="go" id="resumeBtn">Continuer</button><button id="quitBtn">Menu</button></div></div>
+<div class="over" id="end" hidden><div class="card">
+  <h2>Plus de héros !</h2><div class="big" id="endScore">0</div><p id="endRec"></p><p id="endTxt"></p>
+  <button class="go" id="againBtn">Rejouer</button><div class="row"><button id="endMenu">Menu</button></div>
+</div></div>
+</div>
+<script type="module">
+import { createGame, step, autopilot, team } from "./game.js";
+import { load, draw } from "./art.js";
+import { play, wake, sound } from "./sound.js";
+const $ = i => document.getElementById(i), cv = $("cv"), c = cv.getContext("2d"), stage = $("stage");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let store = { best: 0, level: 1, sound: true };
+try { store = { ...store, ...JSON.parse(localStorage.getItem("gribouilles") || "{}") }; } catch { }
+const save = () => { try { localStorage.setItem("gribouilles", JSON.stringify(store)); } catch { } };
+sound.on = store.sound;
+let game = null, demo, mode = "menu", tx = 0, last = null, slow = 0, t0 = 0;
+function newDemo() { demo = createGame(Math.random() * 1e9 | 0, 1 + Math.floor(Math.random() * 3)); demo.lt = 24; demo.n = 40; }
+newDemo();
+const show = m => { mode = m; $("menu").hidden = m !== "menu"; $("pause").hidden = m !== "pause"; $("end").hidden = m !== "end"; $("hud").hidden = m !== "play"; if (m !== "play") $("hint").hidden = true; };
+function menu() {
+  game = null; show("menu"); newDemo();
+  $("contBtn").hidden = store.level < 2; $("contBtn").textContent = "Reprendre au niveau " + store.level;
+  $("record").textContent = store.best ? "Record : " + store.best.toLocaleString("fr-FR") + " points" : "Avec de vrais dessins d'enfants";
+}
+function start(level = 1) { wake(); game = createGame(Date.now(), level); tx = game.x; slow = 0; show("play"); $("hint").hidden = false; }
+function end() {
+  const rec = game.score > store.best; if (rec) store.best = game.score; save(); show("end");
+  $("endScore").textContent = game.score.toLocaleString("fr-FR"); $("endRec").textContent = rec ? "Nouveau record !" : "Record : " + store.best.toLocaleString("fr-FR");
+  $("endTxt").textContent = `Niveau ${game.lv} · ${game.kills} ennemis · ${game.bosses} monstre${game.bosses > 1 ? "s" : ""} · ${game.best} héros au plus`;
+  $("againBtn").textContent = game.lv > 1 ? "Reprendre au niveau " + game.lv : "Rejouer"; 
+}
+function icon() { $("soundBtn").innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${sound.on ? '<path d="M17 8.5a5 5 0 0 1 0 7"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`; $("soundBtn").setAttribute("aria-pressed", sound.on); }
+icon(); menu();
+$("playBtn").onclick = () => start(1); $("contBtn").onclick = () => start(store.level); $("againBtn").onclick = () => start(game.lv);
+$("pauseBtn").onclick = () => show("pause"); $("resumeBtn").onclick = () => { wake(); show("play"); }; $("quitBtn").onclick = $("endMenu").onclick = menu;
+$("soundBtn").onclick = () => { sound.on = store.sound = !sound.on; save(); icon(); wake(); };
+document.addEventListener("visibilitychange", () => { if (document.hidden && mode === "play") show("pause"); });
+stage.addEventListener("pointerdown", e => { if (mode !== "play" || e.target.closest("button")) return; last = e.clientX; try { stage.setPointerCapture(e.pointerId); } catch { } });
+stage.addEventListener("pointermove", e => { if (last === null || mode !== "play") return; tx = Math.max(-.9, Math.min(.9, tx + (e.clientX - last) / stage.clientWidth * 2.6)); last = e.clientX; $("hint").hidden = true; });
+for (const n of ["pointerup", "pointercancel"]) stage.addEventListener(n, () => last = null);
+const keys = {};
+addEventListener("keydown", e => { keys[e.key] = true; if (e.key === "Escape" || e.key === "p") { if (mode === "play") show("pause"); else if (mode === "pause") show("play"); } });
+addEventListener("keyup", e => { keys[e.key] = false; });
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (t - t0) / 1000 || 0); t0 = t;
+  const d = Math.min(2, devicePixelRatio || 1), W = Math.round(stage.clientWidth * d), H = Math.round(stage.clientHeight * d);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  if (!W || !H) return;
+  if (mode === "menu") { if (!calm) step(demo, dt, autopilot(demo)); demo.events.length = 0; demo.msg = null; if (demo.over || demo.bosses) newDemo(); draw(c, demo, W, H); return; }
+  if (mode === "play") {
+    if (keys.ArrowLeft) tx -= 1.9 * dt; if (keys.ArrowRight) tx += 1.9 * dt; tx = Math.max(-.9, Math.min(.9, tx));
+    if (keys.ArrowLeft || keys.ArrowRight) $("hint").hidden = true;
+    const lv = game.lv; if (!game.over) step(game, dt, tx); play(game.events); game.events.length = 0;
+    if (game.lv > lv && game.lv > store.level) { store.level = game.lv; save(); }
+    $("info").textContent = `Niveau ${game.lv} · ${game.score.toLocaleString("fr-FR")}`;
+    if (game.over && (slow += dt) > .9) end();
+  }
+  draw(c, game, W, H);
+}
+Promise.all([load(), document.fonts.load('20px "Titan One"').catch(() => 0)]).then(() => requestAnimationFrame(frame));
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
+if (new URLSearchParams(location.search).has("test")) window.gribouilles = { get game() { return game; }, step, autopilot, aim: x => { tx = x; }, start, createGame };
+</script>
+</body>
+</html>
