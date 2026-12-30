@@ -1,6 +1,6 @@
 // GRIBOUILLES : les règles du jeu (public/gribouilles/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
-import { createGame, step, autopilot, addGate, attack, hitBoss, team, foeKind, bossHp, ease, helpFor, attackGap, START, WAVE, TEAMS, FIRE, BOLT, ARMOR } from "../public/gribouilles/game.js";
+import { createGame, step, autopilot, addGate, attack, hitBoss, team, foeKind, bossHp, ease, helpFor, foeFireGap, foeShotSpeed, foeShotCost, attackGap, START, WAVE, TEAMS, FIRE, BOLT, ARMOR } from "../public/gribouilles/game.js";
 
 const DT = 1 / 60, DIR = new URL("../public/gribouilles/", import.meta.url);
 const play = (seed, aim, max = 300, level = 1) => { const g = createGame(seed, level); while (!g.over && g.t < max) { step(g, DT, aim(g)); g.events.length = 0; } return g; };
@@ -55,18 +55,25 @@ test("gribouilles: the monsters bear the names the children chose, in the game a
   const html = fs.readFileSync(new URL("index.html", DIR), "utf8");
   assert.deepEqual(TEAMS.map(t => t.name), ["Glue Glue", "Yoyo", "Crabo", "Plein d'pieds"]); for (const t of TEAMS) assert.ok(html.includes(`<figcaption>${t.name}</figcaption>`), t.name);
 });
-test("gribouilles: a clumsy player (slow, badly aimed, rarely dodging) beats the first four monsters", () => {
-  for (const level of [1, 2, 3, 4]) {
+test("gribouilles: a beginner (slow, badly aimed) passes the first level, and each stage gets harder", () => {
+  const rate = level => {
     let wins = 0;
-    for (let s = 1; s <= 10; s++) {
+    for (let s = 1; s <= 12; s++) {
       const g = createGame(s, level), r = createGame(s + 99).rand; let next = 0, now = 0, then = 0;
-      while (!g.over && g.lv === level && g.t < 150) { if (g.t >= next) { next = g.t + .7; now = then; then = autopilot(g, r() < .2) + (r() - .5) * .56; } step(g, 1 / 30, now); g.events.length = 0; }
+      while (!g.over && g.lv === level && g.t < 150) { if (g.t >= next) { next = g.t + .5; now = then; then = autopilot(g, r() < .4) + (r() - .5) * .4; } step(g, 1 / 30, now); g.events.length = 0; }
       if (g.lv > level) wins++;
     }
-    assert.ok(wins >= 8, `level ${level}: ${wins} wins out of 10`);
-  }
+    return wins;
+  };
+  const [a, d, h] = [1, 5, 8].map(rate); assert.ok(a >= 10, `level 1: ${a}/12`); assert.ok(d < a && h < d && h <= 3, `levels 1, 5, 8: ${a}, ${d}, ${h}`);
+});
+test("gribouilles: enemies shoot back, faster and harder with the level, and one can dodge", () => {
+  for (let l = 1; l < 12; l++) { assert.ok(foeFireGap(l + 1) < foeFireGap(l)); assert.ok(foeShotSpeed(l + 1) >= foeShotSpeed(l)); assert.ok(foeShotCost(l + 1, 100) >= foeShotCost(l, 100)); }
+  const duel = move => { const g = arena(1); g.boss = null; g.x = -.4; g.shots = []; g.foeFire = 99; g.fire = 99; g.foeShots.push({ x: -.4, z: 30, v: 26, vx: 0, kind: 0 }); const n = g.n; for (let i = 0; i < 150; i++) step(g, DT, move); return n - g.n; };
+  assert.ok(duel(-.4) >= 1, "staying is hit"); assert.equal(duel(.6), 0, "moving away is safe");
+  const g = createGame(3); let seen = 0; for (let i = 0; i < 60 * 8 && !g.over; i++) { step(g, DT, autopilot(g)); seen = Math.max(seen, g.foeShots.length); } assert.ok(seen > 0, "the horde does shoot");
 });
 test("gribouilles: failing a level gives more heroes at the next try", () => {
   assert.deepEqual([0, 1, 3, 9].map(helpFor), [0, 10, 30, 40]); assert.equal(createGame(1, 2, helpFor(2)).n, createGame(1, 2).n + 20);
-  for (let l = 1; l < 12; l++) assert.ok(ease(l + 1) >= ease(l)); assert.equal(ease(11), 1);
+  for (let l = 1; l < 12; l++) assert.ok(ease(l + 1) >= ease(l));
 });

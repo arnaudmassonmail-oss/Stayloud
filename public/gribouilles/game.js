@@ -10,8 +10,8 @@ export const TEAMS = [
   { id: "orange", foe: "orange", boss: "monstre-orange", name: "Crabo", attack: "bolt", tip: "Casse sa carapace !" },
   { id: "rose", foe: "rose", boss: "monstre-rose", name: "Plein d'pieds", attack: "stomp", tip: "Gare aux pieds géants !" },
 ];
-// Les premiers niveaux sont doux : moins de dégâts reçus, monstres moins solides, horde plus clairsemée.
-export const ease = level => [.4, .5, .55, .6, .65, .65, .72, .8, .88, .94][level - 1] ?? 1;
+// La difficulté monte à chaque niveau : dégâts reçus et solidité des monstres.
+export const ease = level => Math.min(1.6, .85 + .03 * (level - 1));
 // Coup de pouce : à chaque essai raté d'un même niveau, on repart avec 10 héros de plus (40 au maximum).
 export const helpFor = fails => Math.min(40, 10 * fails);
 export const team = level => TEAMS[(level - 1) % TEAMS.length];
@@ -20,10 +20,15 @@ export const foeKind = (level, r) => level > TEAMS.length && r < .4 ? Math.floor
 export const foeSpeed = level => Math.min(11, 6 + .5 * level);
 export const foeHp = level => 1 + .3 * (level - 1);
 // Vie du monstre : selon le niveau, plus une part liée à la troupe, pour que le combat dure assez longtemps.
-export const bossHp = (level, n) => Math.round(ease(level) * (700 * Math.pow(1.17, level - 1) + n * 24) / 10) * 10;
+export const bossHp = (level, n) => Math.round(ease(level) * (700 * Math.pow(1.05, level - 1) + n * 24) / 10) * 10;
 export const ARMOR = .4;                                  // part de la vie du monstre orange protégée par sa carapace
 export const attackGap = level => Math.max(2.1, 4.6 - .3 * (level - 1));
 export const FIRE = { fuse: 1.35, burn: 1.7, r: .27 }, BOLT = { fuse: .85, r: .13 }, STOMP = { fuse: 1.3, gap: .38, r: .2 };
+// Tirs des ennemis : la horde riposte, de plus en plus souvent, vite et fort selon le niveau.
+export const foeFireGap = level => Math.max(.16, 1.3 * Math.pow(.9, level - 1));                 // secondes entre deux tirs
+export const foeShotSpeed = level => Math.min(48, 24 + 2.5 * level);
+export const foeShotCost = (level, n) => 1 + n * Math.min(.03, .004 + .001 * (level - 1));        // héros perdus par tir reçu
+export const FOE_RANGE = [16, 78];                                                               // distance d'où ils tirent
 export const radius = n => .042 * Math.sqrt(Math.min(n, SHOWN));
 export const dps = n => n * 3;                            // dégâts par seconde de toute la troupe
 export const gateNeed = n => 5.5 + n * .3;                // dégâts pour ajouter 1 au chiffre d'un panneau
@@ -36,7 +41,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const between = (g, a, b) => a + g.rand() * (b - a);
 
 export function createGame(seed = Date.now(), level = 1, help = 0) {
-  const g = { rand: rng(seed), t: 0, lv: level, lt: 0, n: START + (level - 1) * 25 + help, x: -.4, foes: [], shots: [], gates: [], fx: [], hazards: [], boss: null,
+  const g = { rand: rng(seed), t: 0, lv: level, lt: 0, n: START + (level - 1) * 25 + help, x: -.4, foes: [], shots: [], gates: [], fx: [], hazards: [], foeShots: [], foeFire: 2.5, boss: null,
     row: 0, gateIn: 2.6, fire: 0, kills: 0, bosses: 0, best: START, score: 0, over: false, scroll: 0, msg: null, id: 0, events: [], shake: 0 };
   for (let z = 58; z < FAR; z += 2.6) addRow(g, z);
   addGate(g, 48); addGate(g, 86);
@@ -84,7 +89,7 @@ function updateHazards(g, dt) {
     h.t += dt;
     if (h.type === "fire") {
       if (h.t > FIRE.fuse && !h.lit) { h.lit = true; g.events.push("burn"); }
-      if (h.lit && Math.abs(g.x - h.x) < h.r + R * .4) { h.acc = (h.acc || 0) + dt * ease(g.lv) * (4 + g.n * .22); if (h.acc >= 3) { lose(g, h.acc); h.acc = 0; } }
+      if (h.lit && Math.abs(g.x - h.x) < h.r + R * .4) { h.acc = (h.acc || 0) + dt * ease(g.lv) * (4 + g.n * .15); if (h.acc >= 3) { lose(g, h.acc); h.acc = 0; } }
       if (h.t > FIRE.fuse + FIRE.burn || !g.boss) h.done = true;
     } else if (h.type === "tornado") {
       h.z -= (17 + g.lv * .5) * dt; h.x = clamp(h.from + (h.x0 - h.from) * Math.min(1, h.t * 1.3), -1, 1) + Math.sin(h.t * 3.2 + h.ph) * .1;
@@ -93,7 +98,7 @@ function updateHazards(g, dt) {
     } else {
       const S = h.type === "stomp" ? STOMP : BOLT;
       if (h.t >= 0 && h.x === null) h.x = g.x;             // il vise la troupe, puis ne bouge plus
-      if (h.t > S.fuse && !h.struck) { h.struck = true; g.events.push(S === STOMP ? "thud" : "strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * (S === BOLT ? 2 + g.n * .07 : 3 + g.n * .13)); }
+      if (h.t > S.fuse && !h.struck) { h.struck = true; g.events.push(S === STOMP ? "thud" : "strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * (S === BOLT ? 3 + g.n * .11 : 4 + g.n * .2)); }
       if (h.t > S.fuse + (S === STOMP ? .5 : .3) || (!g.boss && !h.struck)) h.done = true;
     }
     if (g.over) return;
@@ -106,14 +111,14 @@ export function step(g, dt, tx = g.x) {
   g.t += dt; g.lt += dt; g.scroll += dt * 9; g.shake = Math.max(0, g.shake - dt);
   g.x += clamp(clamp(tx, -.9, .9) - g.x, -2.8 * dt, 2.8 * dt);
   const v = foeSpeed(g.lv);
-  g.row -= dt * v; if (g.row <= 0) { g.row += 2.6; if (g.lt % 10 < (g.boss ? 2 : g.lt > WAVE ? 0 : 6.4)) addRow(g, FAR); }
+  g.row -= dt * v; if (g.row <= 0) { g.row += 2.6; if (g.lt % 10 < (g.boss ? Math.min(5, 1.6 + .4 * g.lv) : g.lt > WAVE ? 0 : 6.4)) addRow(g, FAR); }
   g.gateIn -= dt; if (g.gateIn <= 0) { g.gateIn = 4.2; addGate(g, FAR); }
   if (!g.boss && g.lt > WAVE + 3) {
     const hp = bossHp(g.lv, g.n), T = team(g.lv);
     g.boss = { x: -.48, z: FAR, hp, max: hp, cd: 1.2, bite: 1, hit: 0, t: 0, act: 0, armor: T.id === "orange" };
     say(g, T.name, T.tip, 2.6); g.events.push("boss");
   }
-  shoot(g, dt);
+  shoot(g, dt); foesShoot(g, dt); if (g.over) return g;
   const R = radius(g.n);
   for (const f of g.foes) {
     f.z -= v * dt;
@@ -158,6 +163,24 @@ function shoot(g, dt) {
   }
   g.shots = g.shots.filter(s => s.d > 0 && s.z < RANGE);
 }
+// Un ennemi du premier rang vise la troupe là où elle est : en bougeant, on évite son tir.
+function foesShoot(g, dt) {
+  g.foeFire -= dt;
+  if (g.foeFire <= 0) {
+    g.foeFire += foeFireGap(g.lv) * between(g, .7, 1.3);
+    const able = g.foes.filter(f => f.z > FOE_RANGE[0] && f.z < FOE_RANGE[1]).sort((a, b) => a.z - b.z).slice(0, 14);
+    if (able.length) {
+      const f = able[Math.floor(g.rand() * able.length)], v = foeShotSpeed(g.lv) * (TEAMS[f.kind].id === "rose" ? 1.25 : 1), aim = clamp(g.x + between(g, -.12, .12), -.95, .95);
+      g.foeShots.push({ x: f.x, z: f.z, v, vx: (aim - f.x) / (f.z / v), kind: f.kind }); f.shot = g.t; g.events.push("pew");
+    }
+  }
+  const R = radius(g.n) * .75 + .03;
+  for (const s of g.foeShots) {
+    s.z -= s.v * dt; s.x += s.vx * dt;
+    if (!s.done && s.z < 1.5 && s.z > -5 && Math.abs(s.x - g.x) < R) { s.done = true; fx(g, s.x, 1, "puff", { c: s.kind }); let k = foeShotCost(g.lv, g.n); k = Math.floor(k) + (g.rand() < k % 1 ? 1 : 0); lose(g, k, k > 2 ? "txt" : "quiet"); if (g.over) return; }
+  }
+  g.foeShots = g.foeShots.filter(s => !s.done && s.z > -14);
+}
 export function hitBoss(g, d) {
   const b = g.boss, low = b.max * (1 - ARMOR);
   if (b.armor) {                                          // la carapace absorbe un tiers des dégâts et perd ses écailles
@@ -186,8 +209,9 @@ export function autopilot(g, dodge = true) {
   else if (g.boss && g.boss.z < 45) want = g.boss.x;
   else if (near && near.z < 40) want = near.x;
   else want = q ? (q.x0 + q.x1) / 2 : near ? near.x : 0;
-  if (!dodge || !g.hazards.length) return want;
+  if (!dodge || !(g.hazards.length + g.foeShots.length)) return want;
   const R = radius(g.n), bad = x => g.hazards.some(h => h.type === "tornado" ? h.z < 20 && h.z > -5 && Math.abs(x - h.x) < h.r + R * .6 + .05 : h.x !== null && !h.struck && Math.abs(x - h.x) < h.r + R * .6 + .04)
+    || g.foeShots.some(s => s.z < 16 && s.z > -2 && Math.abs(x - s.x - s.vx * Math.max(0, s.z / s.v)) < R * .75 + .04)
     || (q && q.v < 0 && q.z < 9 && x > .03);
   if (!bad(want)) return want;
   for (let d = .05; d < 1.8; d += .05) for (const x of [g.x + d, g.x - d]) if (Math.abs(x) <= .9 && !bad(x)) return x;

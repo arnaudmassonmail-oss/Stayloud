@@ -121,6 +121,12 @@ export function draw(c, g, W, H) {
   }
   // les éclairs du héros
   const power = Math.min(1.7, 1 + g.n / 260); for (const s of g.shots) { const a = p(s.x, s.z), b = p(s.x, s.z + 5 + s.z * .04), d = W * .06; bolt(c, a.x, a.y - d * a.s, b.x, b.y - d * b.s, s.k, (.7 + a.s * 1.3) * u * power, 1.05); }
+  // les tirs ennemis : des boules à leur couleur, et des traits de laser pour les roses, comme sur le dessin
+  for (const s of g.foeShots) {
+    const a = p(s.x, s.z), y = a.y - a.s * W * .06, r = a.s * W * .038, col = COLORS[s.kind]; ell(c, a.x, a.y, r, r * .35, "rgba(27,24,48,.25)");
+    if (s.kind === 3) { const b = p(s.x - s.vx / s.v * 7, s.z + 7), y2 = b.y - b.s * W * .06; for (const [k, w] of [["#fffdf6", 11], [INK, 7.5], ["#ff4fa8", 4.5]]) line(c, [a.x, y, b.x, y2], k, w * u * a.s); }
+    else { blob(c, a.x, y, r * 1.45, t * 9, "#fffdf6"); blob(c, a.x, y, r, t * 9, col, INK, 2 * u * a.s); ell(c, a.x - r * .3, y - r * .3, r * .25, r * .25, "#fff"); }
+  }
   const n = Math.min(SHOWN, g.n), sq = []; for (let i = 0; i < n; i++) { const r = .054 * Math.sqrt(i), a = i * 2.4; sq.push([g.x + Math.cos(a) * r, Math.sin(a) * r * 15, i]); } sq.sort((a, b) => b[1] - a[1]);
   for (const [x, z, i] of sq) { const a = p(x, z); put(sp.hero[(Math.floor(t * 7) + i) & 1], a.x, a.y, a.s * W * .17); }
   for (const f of after) f();
