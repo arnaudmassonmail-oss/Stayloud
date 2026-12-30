@@ -12,6 +12,12 @@ export const TEAMS = [
 ];
 // La difficulté monte à chaque niveau : dégâts reçus et solidité des monstres.
 export const ease = level => Math.min(1.6, .85 + .03 * (level - 1));
+// Deux modes au choix. « Difficile » applique les réglages tels quels ; « facile » les adoucit :
+// dégâts reçus, vie des monstres, temps entre deux tirs ennemis, vitesse de ces tirs, temps entre deux attaques.
+export const MODES = {
+  easy: { name: "Facile", hurt: .6, boss: .75, gap: 1.5, speed: .85, rest: 1.2 },
+  hard: { name: "Difficile", hurt: 1, boss: 1, gap: 1, speed: 1, rest: 1 },
+};
 // Coup de pouce : à chaque essai raté d'un même niveau, on repart avec 10 héros de plus (40 au maximum).
 export const helpFor = fails => Math.min(40, 10 * fails);
 export const team = level => TEAMS[(level - 1) % TEAMS.length];
@@ -40,8 +46,8 @@ export function rng(seed) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const between = (g, a, b) => a + g.rand() * (b - a);
 
-export function createGame(seed = Date.now(), level = 1, help = 0) {
-  const g = { rand: rng(seed), t: 0, lv: level, lt: 0, n: START + (level - 1) * 25 + help, x: -.4, foes: [], shots: [], gates: [], fx: [], hazards: [], foeShots: [], foeFire: 2.5, boss: null,
+export function createGame(seed = Date.now(), level = 1, help = 0, mode = "hard") {
+  const g = { mode, M: MODES[mode], rand: rng(seed), t: 0, lv: level, lt: 0, n: START + (level - 1) * 25 + help, x: -.4, foes: [], shots: [], gates: [], fx: [], hazards: [], foeShots: [], foeFire: 2.5, boss: null,
     row: 0, gateIn: 2.6, fire: 0, kills: 0, bosses: 0, best: START, score: 0, over: false, scroll: 0, msg: null, id: 0, events: [], shake: 0 };
   for (let z = 58; z < FAR; z += 2.6) addRow(g, z);
   addGate(g, 48); addGate(g, 86);
@@ -89,16 +95,16 @@ function updateHazards(g, dt) {
     h.t += dt;
     if (h.type === "fire") {
       if (h.t > FIRE.fuse && !h.lit) { h.lit = true; g.events.push("burn"); }
-      if (h.lit && Math.abs(g.x - h.x) < h.r + R * .4) { h.acc = (h.acc || 0) + dt * ease(g.lv) * (4 + g.n * .15); if (h.acc >= 3) { lose(g, h.acc); h.acc = 0; } }
+      if (h.lit && Math.abs(g.x - h.x) < h.r + R * .4) { h.acc = (h.acc || 0) + dt * ease(g.lv) * g.M.hurt * (4 + g.n * .15); if (h.acc >= 3) { lose(g, h.acc); h.acc = 0; } }
       if (h.t > FIRE.fuse + FIRE.burn || !g.boss) h.done = true;
     } else if (h.type === "tornado") {
       h.z -= (17 + g.lv * .5) * dt; h.x = clamp(h.from + (h.x0 - h.from) * Math.min(1, h.t * 1.3), -1, 1) + Math.sin(h.t * 3.2 + h.ph) * .1;
-      if (!h.hit && h.z < 3 && h.z > -4 && Math.abs(g.x - h.x) < h.r + R * .6) { h.hit = true; const k = ease(g.lv) * (3 + g.n * .13); for (let i = 0; i < Math.min(8, k); i++) fx(g, h.x, 2, "away"); lose(g, k); }
+      if (!h.hit && h.z < 3 && h.z > -4 && Math.abs(g.x - h.x) < h.r + R * .6) { h.hit = true; const k = ease(g.lv) * g.M.hurt * (3 + g.n * .13); for (let i = 0; i < Math.min(8, k); i++) fx(g, h.x, 2, "away"); lose(g, k); }
       if (h.z < -12) h.done = true;
     } else {
       const S = h.type === "stomp" ? STOMP : BOLT;
       if (h.t >= 0 && h.x === null) h.x = g.x;             // il vise la troupe, puis ne bouge plus
-      if (h.t > S.fuse && !h.struck) { h.struck = true; g.events.push(S === STOMP ? "thud" : "strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * (S === BOLT ? 3 + g.n * .11 : 4 + g.n * .2)); }
+      if (h.t > S.fuse && !h.struck) { h.struck = true; g.events.push(S === STOMP ? "thud" : "strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * g.M.hurt * (S === BOLT ? 3 + g.n * .11 : 4 + g.n * .2)); }
       if (h.t > S.fuse + (S === STOMP ? .5 : .3) || (!g.boss && !h.struck)) h.done = true;
     }
     if (g.over) return;
@@ -114,7 +120,7 @@ export function step(g, dt, tx = g.x) {
   g.row -= dt * v; if (g.row <= 0) { g.row += 2.6; if (g.lt % 10 < (g.boss ? Math.min(5, 1.6 + .4 * g.lv) : g.lt > WAVE ? 0 : 6.4)) addRow(g, FAR); }
   g.gateIn -= dt; if (g.gateIn <= 0) { g.gateIn = 4.2; addGate(g, FAR); }
   if (!g.boss && g.lt > WAVE + 3) {
-    const hp = bossHp(g.lv, g.n), T = team(g.lv);
+    const hp = Math.round(bossHp(g.lv, g.n) * g.M.boss), T = team(g.lv);
     g.boss = { x: -.48, z: FAR, hp, max: hp, cd: 1.2, bite: 1, hit: 0, t: 0, act: 0, armor: T.id === "orange" };
     say(g, T.name, T.tip, 2.6); g.events.push("boss");
   }
@@ -167,17 +173,17 @@ function shoot(g, dt) {
 function foesShoot(g, dt) {
   g.foeFire -= dt;
   if (g.foeFire <= 0) {
-    g.foeFire += foeFireGap(g.lv) * between(g, .7, 1.3);
+    g.foeFire += foeFireGap(g.lv) * g.M.gap * between(g, .7, 1.3);
     const able = g.foes.filter(f => f.z > FOE_RANGE[0] && f.z < FOE_RANGE[1]).sort((a, b) => a.z - b.z).slice(0, 14);
     if (able.length) {
-      const f = able[Math.floor(g.rand() * able.length)], v = foeShotSpeed(g.lv) * (TEAMS[f.kind].id === "rose" ? 1.25 : 1), aim = clamp(g.x + between(g, -.12, .12), -.95, .95);
+      const f = able[Math.floor(g.rand() * able.length)], v = foeShotSpeed(g.lv) * g.M.speed * (TEAMS[f.kind].id === "rose" ? 1.25 : 1), aim = clamp(g.x + between(g, -.12, .12), -.95, .95);
       g.foeShots.push({ x: f.x, z: f.z, v, vx: (aim - f.x) / (f.z / v), kind: f.kind }); f.shot = g.t; g.events.push("pew");
     }
   }
   const R = radius(g.n) * .75 + .03;
   for (const s of g.foeShots) {
     s.z -= s.v * dt; s.x += s.vx * dt;
-    if (!s.done && s.z < 1.5 && s.z > -5 && Math.abs(s.x - g.x) < R) { s.done = true; fx(g, s.x, 1, "puff", { c: s.kind }); let k = foeShotCost(g.lv, g.n); k = Math.floor(k) + (g.rand() < k % 1 ? 1 : 0); lose(g, k, k > 2 ? "txt" : "quiet"); if (g.over) return; }
+    if (!s.done && s.z < 1.5 && s.z > -5 && Math.abs(s.x - g.x) < R) { s.done = true; fx(g, s.x, 1, "puff", { c: s.kind }); let k = 1 + (foeShotCost(g.lv, g.n) - 1) * g.M.hurt; k = Math.floor(k) + (g.rand() < k % 1 ? 1 : 0); lose(g, k, k > 2 ? "txt" : "quiet"); if (g.over) return; }
   }
   g.foeShots = g.foeShots.filter(s => !s.done && s.z > -14);
 }
@@ -192,8 +198,8 @@ export function hitBoss(g, d) {
 function updateBoss(g, dt) {
   const b = g.boss; b.t += dt; b.hit = Math.max(0, b.hit - dt); b.act = Math.max(0, b.act - dt);
   if (b.z > 42) b.z -= 17 * dt;
-  else if (b.z > 11) { b.z -= 1.1 * dt; b.x = -.48 + Math.sin(b.t * .7) * .12; b.cd -= dt; if (b.cd <= 0) { b.cd = attackGap(g.lv); b.act = .6; attack(g); } }
-  else { b.x += clamp(g.x - b.x, -.5 * dt, .5 * dt); b.bite -= dt; if (b.bite <= 0 && Math.abs(b.x - g.x) < .35) { b.bite = 1; b.act = .4; lose(g, ease(g.lv) * (4 + g.n * .15)); g.shake = .2; } }
+  else if (b.z > 11) { b.z -= 1.1 * dt; b.x = -.48 + Math.sin(b.t * .7) * .12; b.cd -= dt; if (b.cd <= 0) { b.cd = attackGap(g.lv) * g.M.rest; b.act = .6; attack(g); } }
+  else { b.x += clamp(g.x - b.x, -.5 * dt, .5 * dt); b.bite -= dt; if (b.bite <= 0 && Math.abs(b.x - g.x) < .35) { b.bite = 1; b.act = .4; lose(g, ease(g.lv) * g.M.hurt * (4 + g.n * .15)); g.shake = .2; } }
   if (b.hp > 0) return;
   for (let i = 0; i < 9; i++) fx(g, b.x + between(g, -.25, .25), b.z + between(g, -3, 5), "big");
   const gift = 10 + 5 * g.lv; g.boss = null; g.hazards = []; g.bosses++; g.score += 1000 * g.lv; g.n += gift; g.best = Math.max(g.best, g.n);

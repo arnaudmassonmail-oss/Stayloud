@@ -38,6 +38,7 @@ p{margin:0}
 .cast figure{margin:0;min-width:0}.cast img{display:block;width:100%;height:62px;object-fit:contain;object-position:bottom}.cast figcaption{font:400 13px/1.1 var(--t);margin-top:6px}.cast .h{width:17%}.cast .m{width:21%}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;text-align:left;font-size:15.5px}
 ul b{font:400 16px/1.2 var(--t)}
+.modes button{background:#ece7da;box-shadow:none;opacity:.75}.modes button[aria-pressed=true]{background:#7bd66a;opacity:1;box-shadow:0 4px 0 var(--ink)}#hardBtn[aria-pressed=true]{background:#ff8c7d}
 .big{font:400 58px/1 var(--t)}
 .small{font-size:14px}
 #hint{position:absolute;left:0;right:0;top:63%;text-align:center;font:400 17px/1.2 var(--t);color:var(--paper);-webkit-text-stroke:6px var(--ink);paint-order:stroke fill;pointer-events:none}
@@ -62,6 +63,7 @@ ul b{font:400 16px/1.2 var(--t)}
       <li><b>À droite</b> : tire sur les panneaux, puis passe dans les verts pour gagner des héros.</li>
       <li><b>Au bout</b> : bats le monstre et évite son attaque !</li>
     </ul>
+    <div class="row modes" role="group" aria-label="Difficulté"><button id="easyBtn">Facile</button><button id="hardBtn">Difficile</button></div>
     <button class="go" id="playBtn">Jouer</button>
     <button id="contBtn" hidden></button>
     <p class="small" id="record">Avec de vrais dessins d'enfants</p>
@@ -74,36 +76,44 @@ ul b{font:400 16px/1.2 var(--t)}
 </div></div>
 </div>
 <script type="module">
-import { createGame, step, autopilot, helpFor } from "./game.js";
+import { createGame, step, autopilot, helpFor, MODES } from "./game.js";
 import { load, draw } from "./art.js";
 import { play, wake, sound } from "./sound.js";
 const $ = i => document.getElementById(i), cv = $("cv"), c = cv.getContext("2d"), stage = $("stage");
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let store = { best: 0, level: 1, sound: true };
-try { store = { ...store, ...JSON.parse(localStorage.getItem("gribouilles") || "{}") }; } catch { }
+// best et level : mode difficile (les records d'avant les deux modes y restent) ; bestEasy et levelEasy : mode facile
+let store = { best: 0, level: 1, bestEasy: 0, levelEasy: 1, mode: "easy", sound: true };
+try { const old = JSON.parse(localStorage.getItem("gribouilles") || "{}"); if (old.best && !old.mode) old.mode = "hard"; store = { ...store, ...old }; } catch { }
+const K = k => store.mode === "easy" ? k + "Easy" : k;
 const save = () => { try { localStorage.setItem("gribouilles", JSON.stringify(store)); } catch { } };
 sound.on = store.sound;
-let game = null, demo, mode = "menu", tx = 0, last = null, slow = 0, t0 = 0;
+let game = null, demo, mode = "menu", fails = 0, failLv = 0, tx = 0, last = null, slow = 0, t0 = 0;
 function newDemo() { demo = createGame(Math.random() * 1e9 | 0, 1 + Math.floor(Math.random() * 4)); demo.lt = 24; demo.n = 40; }
 newDemo();
 const show = m => { mode = m; $("menu").hidden = m !== "menu"; $("pause").hidden = m !== "pause"; $("end").hidden = m !== "end"; $("hud").hidden = m !== "play"; if (m !== "play") $("hint").hidden = true; };
 function menu() {
   game = null; show("menu"); newDemo();
-  $("contBtn").hidden = store.level < 2; $("contBtn").textContent = "Reprendre au niveau " + store.level;
-  $("record").textContent = store.best ? "Record : " + store.best.toLocaleString("fr-FR") + " points" : "Avec de vrais dessins d'enfants";
+  showMode();
 }
-let fails = 0, failLv = 0;
-function start(level = 1) { wake(); if (level !== failLv) fails = 0; game = createGame(Date.now(), level, helpFor(fails)); tx = game.x; slow = 0; show("play"); $("hint").hidden = false; }
+function showMode() {
+  const lv = store[K("level")], best = store[K("best")];
+  $("easyBtn").setAttribute("aria-pressed", store.mode === "easy"); $("hardBtn").setAttribute("aria-pressed", store.mode === "hard");
+  $("contBtn").hidden = lv < 2; $("contBtn").textContent = "Reprendre au niveau " + lv;
+  $("record").textContent = best ? `Record en ${MODES[store.mode].name.toLowerCase()} : ${best.toLocaleString("fr-FR")} points` : "Avec de vrais dessins d'enfants";
+}
+function pick(m) { if (store.mode === m) return; store.mode = m; fails = failLv = 0; save(); showMode(); }
+function start(level = 1) { wake(); if (level !== failLv) fails = 0; game = createGame(Date.now(), level, helpFor(fails), store.mode); tx = game.x; slow = 0; show("play"); $("hint").hidden = false; }
 function end() {
   fails = game.lv === failLv ? fails + 1 : 1; failLv = game.lv;
-  const rec = game.score > store.best; if (rec) store.best = game.score; save(); show("end");
-  $("endScore").textContent = game.score.toLocaleString("fr-FR"); $("endRec").textContent = rec ? "Nouveau record !" : "Record : " + store.best.toLocaleString("fr-FR");
-  $("endTxt").textContent = `Niveau ${game.lv} · ${game.kills} ennemis · ${game.bosses} monstre${game.bosses > 1 ? "s" : ""} · ${game.best} héros au plus`;
+  const rec = game.score > store[K("best")]; if (rec) store[K("best")] = game.score; save(); show("end");
+  $("endScore").textContent = game.score.toLocaleString("fr-FR"); $("endRec").textContent = rec ? "Nouveau record !" : "Record : " + store[K("best")].toLocaleString("fr-FR");
+  $("endTxt").textContent = `${MODES[game.mode].name} · niveau ${game.lv} · ${game.kills} ennemis · ${game.bosses} monstre${game.bosses > 1 ? "s" : ""} · ${game.best} héros au plus`;
   $("againBtn").textContent = game.lv > 1 ? "Reprendre au niveau " + game.lv : "Rejouer"; $("endHelp").textContent = `Coup de pouce : ${helpFor(fails)} héros de plus au prochain essai !`;
 }
 function icon() { $("soundBtn").innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${sound.on ? '<path d="M17 8.5a5 5 0 0 1 0 7"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`; $("soundBtn").setAttribute("aria-pressed", sound.on); }
 icon(); menu();
-$("playBtn").onclick = () => start(1); $("contBtn").onclick = () => start(store.level); $("againBtn").onclick = () => start(game.lv);
+$("playBtn").onclick = () => start(1); $("contBtn").onclick = () => start(store[K("level")]); $("againBtn").onclick = () => start(game.lv);
+$("easyBtn").onclick = () => pick("easy"); $("hardBtn").onclick = () => pick("hard");
 $("pauseBtn").onclick = () => show("pause"); $("resumeBtn").onclick = () => { wake(); show("play"); }; $("quitBtn").onclick = $("endMenu").onclick = menu;
 $("soundBtn").onclick = () => { sound.on = store.sound = !sound.on; save(); icon(); wake(); };
 document.addEventListener("visibilitychange", () => { if (document.hidden && mode === "play") show("pause"); });
@@ -124,7 +134,7 @@ function frame(t) {
     if (keys.ArrowLeft) tx -= 1.9 * dt; if (keys.ArrowRight) tx += 1.9 * dt; tx = Math.max(-.9, Math.min(.9, tx));
     if (keys.ArrowLeft || keys.ArrowRight) $("hint").hidden = true;
     const lv = game.lv; if (!game.over) step(game, dt, tx); play(game.events); game.events.length = 0;
-    if (game.lv > lv && game.lv > store.level) { store.level = game.lv; save(); }
+    if (game.lv > lv && game.lv > store[K("level")]) { store[K("level")] = game.lv; save(); }
     $("info").textContent = `Niveau ${game.lv} · ${game.score.toLocaleString("fr-FR")}`;
     if (game.over && (slow += dt) > .9) end();
   }
