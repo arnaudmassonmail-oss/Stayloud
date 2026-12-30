@@ -8,6 +8,7 @@ export const TEAMS = [
   { id: "vert", foe: "vert", boss: "monstre-vert", name: "Glue Glue", attack: "fire", tip: "Sors des flammes !" },
   { id: "bleu", foe: "bleu", boss: "monstre-bleu", name: "Yoyo", attack: "tornado", tip: "Passe entre les tornades !" },
   { id: "orange", foe: "orange", boss: "monstre-orange", name: "Crabo", attack: "bolt", tip: "Casse sa carapace !" },
+  { id: "rose", foe: "rose", boss: "monstre-rose", name: "Plein d'pieds", attack: "stomp", tip: "Gare aux pieds géants !" },
 ];
 // Les premiers niveaux sont doux : moins de dégâts reçus, monstres moins solides, horde plus clairsemée.
 export const ease = level => [.4, .5, .55, .6, .65, .65, .72, .8, .88, .94][level - 1] ?? 1;
@@ -16,13 +17,13 @@ export const helpFor = fails => Math.min(40, 10 * fails);
 export const team = level => TEAMS[(level - 1) % TEAMS.length];
 // La couleur des ennemis d'une rangée : au deuxième tour, les équipes se mélangent.
 export const foeKind = (level, r) => level > TEAMS.length && r < .4 ? Math.floor(r / .4 * TEAMS.length) : (level - 1) % TEAMS.length;
-export const foeSpeed = level => Math.min(12, 5.8 + .7 * level);
-export const foeHp = level => 1 + .5 * (level - 1);
+export const foeSpeed = level => Math.min(11, 6 + .5 * level);
+export const foeHp = level => 1 + .3 * (level - 1);
 // Vie du monstre : selon le niveau, plus une part liée à la troupe, pour que le combat dure assez longtemps.
-export const bossHp = (level, n) => Math.round(ease(level) * (700 * Math.pow(1.22, level - 1) + n * 24) / 10) * 10;
+export const bossHp = (level, n) => Math.round(ease(level) * (700 * Math.pow(1.17, level - 1) + n * 24) / 10) * 10;
 export const ARMOR = .4;                                  // part de la vie du monstre orange protégée par sa carapace
 export const attackGap = level => Math.max(2.1, 4.6 - .3 * (level - 1));
-export const FIRE = { fuse: 1.35, burn: 1.7, r: .27 }, BOLT = { fuse: .85, r: .13 };
+export const FIRE = { fuse: 1.35, burn: 1.7, r: .27 }, BOLT = { fuse: .85, r: .13 }, STOMP = { fuse: 1.3, gap: .38, r: .2 };
 export const radius = n => .042 * Math.sqrt(Math.min(n, SHOWN));
 export const dps = n => n * 3;                            // dégâts par seconde de toute la troupe
 export const gateNeed = n => 5.5 + n * .3;                // dégâts pour ajouter 1 au chiffre d'un panneau
@@ -70,6 +71,9 @@ export function attack(g) {
   } else if (how === "tornado") {                         // trois tornades en zigzag, avec toujours un passage
     const gap = Math.floor(between(g, 0, 4)), slots = [-.75, -.25, .25, .75];
     slots.forEach((x, i) => { if (i !== gap) g.hazards.push({ type: "tornado", x0: x, x, z: b.z, t: 0, ph: between(g, 0, 6), from: b.x, r: .13 }); });
+  } else if (how === "stomp") {                           // trois pieds géants tombent l'un après l'autre, d'un bord à l'autre ; une place reste libre
+    const free = Math.floor(between(g, 0, 4)), slots = [-.75, -.25, .25, .75]; if (g.rand() < .5) slots.reverse();
+    slots.filter((x, i) => i !== free).forEach((x, i) => g.hazards.push({ type: "stomp", x, t: -i * STOMP.gap, m: i % 2, r: STOMP.r }));
   } else {                                                // une salve d'éclairs, chacun annoncé par un trait
     const c = 2 + Math.min(2, Math.floor((g.lv - 1) / 3)); for (let i = 0; i < c; i++) g.hazards.push({ type: "bolt", x: null, t: -i * .55, m: i % 2, r: BOLT.r });
   }
@@ -87,9 +91,10 @@ function updateHazards(g, dt) {
       if (!h.hit && h.z < 3 && h.z > -4 && Math.abs(g.x - h.x) < h.r + R * .6) { h.hit = true; const k = ease(g.lv) * (3 + g.n * .13); for (let i = 0; i < Math.min(8, k); i++) fx(g, h.x, 2, "away"); lose(g, k); }
       if (h.z < -12) h.done = true;
     } else {
+      const S = h.type === "stomp" ? STOMP : BOLT;
       if (h.t >= 0 && h.x === null) h.x = g.x;             // il vise la troupe, puis ne bouge plus
-      if (h.t > BOLT.fuse && !h.struck) { h.struck = true; g.events.push("strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * (3 + g.n * .13)); }
-      if (h.t > BOLT.fuse + .3 || (!g.boss && !h.struck)) h.done = true;
+      if (h.t > S.fuse && !h.struck) { h.struck = true; g.events.push(S === STOMP ? "thud" : "strike"); g.shake = .25; if (Math.abs(g.x - h.x) < h.r + R * .6) lose(g, ease(g.lv) * (S === BOLT ? 2 + g.n * .07 : 3 + g.n * .13)); }
+      if (h.t > S.fuse + (S === STOMP ? .5 : .3) || (!g.boss && !h.struck)) h.done = true;
     }
     if (g.over) return;
   }
