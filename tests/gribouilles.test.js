@@ -1,6 +1,6 @@
 // GRIBOUILLES : les règles du jeu (public/gribouilles/game.js), sans navigateur.
 import { test } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
-import { createGame, step, autopilot, addGate, attack, hitBoss, team, foeKind, bossHp, ease, helpFor, foeFireGap, foeShotSpeed, foeShotCost, attackGap, START, WAVE, TEAMS, FIRE, BOLT, ARMOR } from "../public/gribouilles/game.js";
+import { createGame, step, autopilot, addGate, attack, hitBoss, team, foeKind, bossHp, ease, helpFor, MODES, foeFireGap, foeShotSpeed, foeShotCost, attackGap, START, WAVE, TEAMS, FIRE, BOLT, ARMOR } from "../public/gribouilles/game.js";
 
 const DT = 1 / 60, DIR = new URL("../public/gribouilles/", import.meta.url);
 const play = (seed, aim, max = 300, level = 1) => { const g = createGame(seed, level); while (!g.over && g.t < max) { step(g, DT, aim(g)); g.events.length = 0; } return g; };
@@ -76,4 +76,12 @@ test("gribouilles: enemies shoot back, faster and harder with the level, and one
 test("gribouilles: failing a level gives more heroes at the next try", () => {
   assert.deepEqual([0, 1, 3, 9].map(helpFor), [0, 10, 30, 40]); assert.equal(createGame(1, 2, helpFor(2)).n, createGame(1, 2).n + 20);
   for (let l = 1; l < 12; l++) assert.ok(ease(l + 1) >= ease(l));
+});
+test("gribouilles: easy mode is much gentler than hard mode, and both can be lost", () => {
+  const E = MODES.easy, H = MODES.hard; assert.ok(E.hurt < H.hurt && E.boss < H.boss && E.gap > H.gap && E.speed < H.speed && E.rest > H.rest);
+  assert.equal(createGame(1).mode, "hard"); assert.equal(createGame(1, 1, 0, "easy").M, E);
+  const wins = mode => { let w = 0; for (let s = 1; s <= 10; s++) { const g = createGame(s, 6, 0, mode), r = createGame(s + 99).rand; let next = 0, now = 0, then = 0;
+    while (!g.over && g.lv === 6 && g.t < 150) { if (g.t >= next) { next = g.t + .5; now = then; then = autopilot(g, r() < .4) + (r() - .5) * .4; } step(g, 1 / 30, now); g.events.length = 0; } if (g.lv > 6) w++; } return w; };
+  const e = wins("easy"), h = wins("hard"); assert.ok(e >= 7 && e > h + 3, `level 6, beginner: easy ${e}, hard ${h}`);
+  const g = createGame(2, 1, 0, "easy"); while (!g.over && g.t < 60) step(g, DT, .5); assert.ok(g.over, "ignoring the horde still loses");
 });
